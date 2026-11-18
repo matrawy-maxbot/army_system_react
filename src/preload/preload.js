@@ -100,6 +100,17 @@ contextBridge.exposeInMainWorld('api', {
     openFile: (replyId) => ipcRenderer.invoke('replies:open-file', replyId)
   },
 
+  // Templates API
+  templates: {
+    create: (data) => ipcRenderer.invoke('templates:create', data),
+    getAll: () => ipcRenderer.invoke('templates:get-all'),
+    getById: (id) => ipcRenderer.invoke('templates:get-by-id', id),
+    update: (id, data) => ipcRenderer.invoke('templates:update', id, data),
+    delete: (id) => ipcRenderer.invoke('templates:delete', id),
+    updateSortOrder: (templateOrders) => ipcRenderer.invoke('templates:update-sort-order', templateOrders),
+    getReplies: (templateId) => ipcRenderer.invoke('templates:get-replies', templateId)
+  },
+
   // Window API
   window: {
     minimize: () => ipcRenderer.send('window:minimize'),

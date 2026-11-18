@@ -23,11 +23,14 @@ import FilteredFaxesRepository from '../src/shared/repositories/filteredFaxesRep
 import FilteredFaxesController from '../src/shared/controllers/filteredFaxesController.js';
 import RepliesRepository from '../src/shared/repositories/repliesRepository.js';
 import RepliesController from '../src/shared/controllers/repliesController.js';
+import TemplatesRepository from '../src/shared/repositories/templatesRepository.js';
+import TemplatesController from '../src/shared/controllers/templatesController.js';
 import createSettingsRoutes from './routes/settingsRoutes.js';
 import createFilesRoutes from './routes/filesRoutes.js';
 import createOriginalFaxesRoutes from './routes/originalFaxesRoutes.js';
 import createFilteredFaxesRoutes from './routes/filteredFaxesRoutes.js';
 import createRepliesRoutes from './routes/repliesRoutes.js';
+import createTemplatesRoutes from './routes/templatesRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -108,6 +111,14 @@ async function startServer() {
     null // No Electron app in dev mode
   );
 
+  const templatesRepository = new TemplatesRepository(db);
+  const templatesController = new TemplatesController(
+    templatesRepository,
+    filesRepository,
+    repliesRepository,
+    null // No Electron app in dev mode
+  );
+
   // Initialize default settings (async - wait for it!)
   const documentsPath = path.join(os.homedir(), 'Documents');
   await settingsController.initializeDefaults(documentsPath);
@@ -131,6 +142,9 @@ async function startServer() {
 
   // Replies routes
   app.use('/api/replies', createRepliesRoutes(repliesController));
+
+  // Templates routes
+  app.use('/api/templates', createTemplatesRoutes(templatesController));
 
   // ==================== Health Check ====================
 
@@ -235,6 +249,15 @@ async function startServer() {
     console.log('      GET    /api/replies/:id/file');
     console.log('      GET    /api/replies/:id/file-read');
     console.log('      GET    /api/replies/:id/file-open');
+    console.log('');
+    console.log('   📋 Templates API (7 endpoints):');
+    console.log('      POST   /api/templates');
+    console.log('      GET    /api/templates');
+    console.log('      GET    /api/templates/:id');
+    console.log('      PUT    /api/templates/:id');
+    console.log('      DELETE /api/templates/:id');
+    console.log('      PUT    /api/templates/sort-order');
+    console.log('      GET    /api/templates/:id/replies');
     console.log('='.repeat(60));
     console.log('');
     console.log('💡 Press Ctrl+C to stop the server');

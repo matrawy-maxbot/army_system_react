@@ -1,6 +1,6 @@
 # 🎯 Work Reference - Army System Backend
 
-## ✅ ما تم إنجازه (4/15 modules = 46.67%)
+## ✅ ما تم إنجازه (5/10 modules = 50%)
 
 ### 1. Settings Management ✅
 - Repository: 12 methods
@@ -31,6 +31,15 @@
 - Page extraction from original fax
 - Page uniqueness (one page = one filtered fax)
 - Primary page tracking
+
+### 5. Replies Management ✅
+- Repository: 14 methods
+- Controller: 14 methods
+- IPC: 14 handlers
+- Routes: 14 endpoints
+- One-to-one with filtered_faxes
+- Status workflow: draft → in_progress → completed
+- Reply attachments support
 
 ---
 
@@ -143,31 +152,7 @@ constructor(ownRepo, ...dependentRepos, app = null) {
 
 ## ⏳ المتبقي (Next Modules)
 
-### 5. Replies Management (NEXT)
-**Dependencies:** Filtered Faxes ✅, Templates (optional)
-
-**Must Have:**
-- One-to-one with filtered_faxes (UNIQUE filtered_fax_id)
-- file_id for reply PDF
-- template_id (optional FK to templates)
-- status: draft | in_progress | completed
-- reply_attachments (many attachments)
-
-**Key Rules:**
-- Cannot create reply if filtered fax already has one
-- Cannot delete filtered fax if has reply
-- Status workflow validation
-- Attachments via files table
-
-**Tables:**
-```sql
-replies (id, filtered_fax_id UNIQUE, file_id UNIQUE, template_id, name, status, note)
-reply_attachments (id, reply_id, file_id, sort_order, UNIQUE(reply_id, file_id))
-```
-
----
-
-### 6. Templates Management
+### 6. Templates Management (NEXT)
 **Independent module**
 
 **Must Have:**
@@ -393,39 +378,32 @@ npm run server
 
 ## 📊 Progress Tracking
 
-### Completed: 4 modules
+### Completed: 5 modules
 - Settings ✅
 - Files ✅
 - Original Faxes ✅
 - Filtered Faxes ✅
+- Replies ✅
 
 ### In Progress: 0 modules
 
-### Remaining: 11 modules
-1. Replies (NEXT)
-2. Templates
-3. Lists
-4. Reminders
-5. Tasks
-6. Archive Categories
-7. Archive Folders
-8. Reply Attachments (part of Replies)
-9. Reminder Attachments (part of Reminders)
-10. List Items (part of Lists)
-11. Filtered Fax Pages (DONE with Filtered Faxes ✅)
+### Remaining: 5 modules
+1. Templates (NEXT)
+2. Lists
+3. Reminders
+4. Tasks
+5. Archive Categories & Folders
 
-**Actual Remaining: 6 major modules + 4 sub-systems**
-
-### Real Progress: 4/10 = 40% (excluding sub-systems)
+**Real Progress: 5/10 = 50%**
 
 ---
 
 ## 🎯 Current State
 
 ### APIs Ready
-- REST: 54 endpoints (1 health + 53 API)
-- IPC: 56 handlers
-- **Total: 110 APIs**
+- REST: 68 endpoints (1 health + 67 API)
+- IPC: 70 handlers
+- **Total: 138 APIs**
 
 ### Server Working
 ```bash
@@ -462,24 +440,24 @@ node test-api-endpoints.js
 
 ## 🎯 Next Action
 
-**START: Replies Management**
+**START: Templates Management**
 
-1. Create `src/shared/repositories/repliesRepository.js`
-2. Create `src/shared/controllers/repliesController.js`
-3. Create `src/main/ipc/repliesIpc.js`
-4. Create `server/routes/repliesRoutes.js`
+1. Create `src/shared/repositories/templatesRepository.js`
+2. Create `src/shared/controllers/templatesController.js`
+3. Create `src/main/ipc/templatesIpc.js`
+4. Create `server/routes/templatesRoutes.js`
 5. Update integration files
 6. Test server startup
 
 **Remember:**
-- One-to-one with filtered_faxes
-- Check if filtered fax already has reply before create
-- Status validation: draft → in_progress → completed
-- Support attachments (many files)
+- Independent module (no dependencies)
+- file_id for template PDF/DOCX
+- Cannot delete if used by any reply
+- Sort order for UI display
 
 ---
 
 **Last Updated:** Now  
-**Current Module:** Filtered Faxes ✅  
-**Next Module:** Replies  
-**Progress:** 40% (4/10 major modules)
+**Current Module:** Replies ✅  
+**Next Module:** Templates  
+**Progress:** 50% (5/10 major modules)

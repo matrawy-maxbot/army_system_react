@@ -10,6 +10,7 @@ import { registerFilesHandlers, unregisterFilesHandlers } from "./filesIpc.js";
 import { registerOriginalFaxesHandlers, unregisterOriginalFaxesHandlers } from "./originalFaxesIpc.js";
 import { registerFilteredFaxesHandlers } from "./filteredFaxesIpc.js";
 import { registerRepliesHandlers } from "./repliesIpc.js";
+import { registerTemplatesHandlers } from "./templatesIpc.js";
 
 /**
  * Register all IPC handlers
@@ -19,7 +20,8 @@ export function registerAllHandlers(
   filesController,
   originalFaxesController,
   filteredFaxesController,
-  repliesController
+  repliesController,
+  templatesController
 ) {
   console.log("📡 Registering IPC handlers...");
   
@@ -37,6 +39,9 @@ export function registerAllHandlers(
   
   // Replies
   if (repliesController) registerRepliesHandlers(repliesController);
+  
+  // Templates
+  if (templatesController) registerTemplatesHandlers(templatesController);
   
   // TODO: Add more handlers as we build them
   // registerArchiveHandlers();
