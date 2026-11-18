@@ -6,18 +6,39 @@
  */
 
 import { registerSettingsHandlers, unregisterSettingsHandlers } from "./settingsIpc.js";
+import { registerFilesHandlers, unregisterFilesHandlers } from "./filesIpc.js";
+import { registerOriginalFaxesHandlers, unregisterOriginalFaxesHandlers } from "./originalFaxesIpc.js";
+import { registerFilteredFaxesHandlers } from "./filteredFaxesIpc.js";
+import { registerRepliesHandlers } from "./repliesIpc.js";
 
 /**
  * Register all IPC handlers
  */
-export function registerAllHandlers() {
+export function registerAllHandlers(
+  settingsController,
+  filesController,
+  originalFaxesController,
+  filteredFaxesController,
+  repliesController
+) {
   console.log("📡 Registering IPC handlers...");
   
   // Settings
-  registerSettingsHandlers();
+  if (settingsController) registerSettingsHandlers(settingsController);
+  
+  // Files
+  if (filesController) registerFilesHandlers(filesController);
+  
+  // Original Faxes
+  if (originalFaxesController) registerOriginalFaxesHandlers(originalFaxesController);
+  
+  // Filtered Faxes
+  if (filteredFaxesController) registerFilteredFaxesHandlers(filteredFaxesController);
+  
+  // Replies
+  if (repliesController) registerRepliesHandlers(repliesController);
   
   // TODO: Add more handlers as we build them
-  // registerFaxesHandlers();
   // registerArchiveHandlers();
   // registerRemindersHandlers();
   // etc.
@@ -33,6 +54,8 @@ export function unregisterAllHandlers() {
   console.log("📡 Unregistering IPC handlers...");
   
   unregisterSettingsHandlers();
+  unregisterFilesHandlers();
+  unregisterOriginalFaxesHandlers();
   
   // TODO: Add more unregisters
   

@@ -9,9 +9,13 @@ import database from "../connection/database.js";
 
 /**
  * Initialize all database tables in the correct order.
+ * @param {Database} [db] - Optional SQLite database connection. If not provided, uses default connection.
  */
-export function initializeTables() {
-  const db = database.connection;
+export function initializeTables(db) {
+  // If no db provided, use the default connection from database module
+  if (!db) {
+    db = database.connection;
+  }
 
   // 1. archive_categories
   db.exec(`

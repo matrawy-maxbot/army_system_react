@@ -17,7 +17,7 @@ function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
       enableRemoteModule: false,
-      preload: path.join(__dirname, 'preload.js')
+      preload: path.join(__dirname, '../src/preload/preload.js')
     }
   });
 
@@ -68,7 +68,7 @@ function registerCustomProtocols() {
   });
 }
 
-// Import IPC handlers (Old system - Keep for backward compatibility)
+// Import IPC handlers
 const { registerWindowHandlers } = require('./ipc/window-handlers');
 const { registerFileHandlers } = require('./ipc/file-handlers');
 const { registerDocumentHandlers } = require('./ipc/document-handlers');
@@ -81,7 +81,7 @@ const { registerSettingsHandlers: registerOldSettingsHandlers } = require('./ipc
 const { initializeDatabase, closeDatabase } = require('./ipc/database-init');
 
 // Import new MVC-based API system
-let database, settingsController, registerAllHandlers;
+let database, settingsController, filesController, registerAllHandlers;
 
 // Try to import ES6 modules (new system)
 async function loadNewAPISystem() {
@@ -90,10 +90,16 @@ async function loadNewAPISystem() {
     const dbModule = await import(path.join(__dirname, '../src/main/database/connection/database.js'));
     const tablesModule = await import(path.join(__dirname, '../src/main/database/tables/index.js'));
     const ipcModule = await import(path.join(__dirname, '../src/main/ipc/index.js'));
-    const settingsCtrlModule = await import(path.join(__dirname, '../src/main/controllers/settingsController.js'));
+    const settingsRepoModule = await import(path.join(__dirname, '../src/shared/repositories/settingsRepository.js'));
+    const settingsCtrlModule = await import(path.join(__dirname, '../src/shared/controllers/settingsController.js'));
+    const filesRepoModule = await import(path.join(__dirname, '../src/shared/repositories/filesRepository.js'));
+    const filesCtrlModule = await import(path.join(__dirname, '../src/shared/controllers/filesController.js'));
     
     database = dbModule.default;
-    settingsController = settingsCtrlModule.default;
+    const SettingsRepository = settingsRepoModule.default;
+    const SettingsController = settingsCtrlModule.default;
+    const FilesRepository = filesRepoModule.default;
+    const FilesController = filesCtrlModule.default;
     registerAllHandlers = ipcModule.registerAllHandlers;
     
     // Initialize new database system
@@ -101,9 +107,26 @@ async function loadNewAPISystem() {
     database.initialize();
     tablesModule.initializeTables();
     
+    // Initialize settings controller
+    console.log('🔄 Initializing settings controller...');
+    const settingsRepo = new SettingsRepository(database.connection);
+    settingsController = new SettingsController(
+      settingsRepo,
+      app.getPath.bind(app)
+    );
+    
+    // Initialize files controller
+    console.log('🔄 Initializing files controller...');
+    const filesRepo = new FilesRepository(database.connection);
+    filesController = new FilesController(
+      filesRepo,
+      app.getPath.bind(app)
+    );
+    
     // Initialize default settings
     console.log('🔄 Initializing default settings...');
-    await settingsController.initializeDefaults();
+    const documentsPath = app.getPath('documents');
+    await settingsController.initializeDefaults(documentsPath);
     
     // Register new IPC handlers
     console.log('🔄 Registering new MVC-based IPC handlers...');
@@ -113,6 +136,7 @@ async function loadNewAPISystem() {
     return true;
   } catch (error) {
     console.warn('⚠️ New API system not available yet, using legacy handlers:', error.message);
+    console.error(error.stack);
     return false;
   }
 }

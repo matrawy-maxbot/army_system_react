@@ -1,7 +1,9 @@
 import Database from "better-sqlite3";
 import path from "node:path";
 import fs from "node:fs";
-import { app } from "electron";
+import electron from "electron";
+
+const app = electron.app;
 
 class DatabaseManager {
   #connection = null;

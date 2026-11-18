@@ -1,329 +1,409 @@
-# الخطوات التالية لإكمال المشروع
-# Next Steps to Complete the Project
+# 🎯 Next Steps - Filtered Faxes Management
 
-## ✅ ما تم إنجازه
+## 📋 What We Have Now
 
-تم بناء **البنية الأساسية الكاملة** للمشروع بنجاح:
+✅ **Complete Backend for:**
+- Settings Management
+- Files Management  
+- Original Faxes Management
 
-### 1. الإعداد الأولي (100%)
-- ✅ package.json مع التبعيات المتوافقة مع Windows 7
-- ✅ vite.config.js
-- ✅ electron-builder.json
-- ✅ بنية المجلدات الكاملة
-
-### 2. Electron (100%)
-- ✅ electron/main.js - كامل ومعد
-- ✅ electron/preload.js - جميع APIs معرفة
-- ✅ البروتوكولات المخصصة (asset://, emoji://)
-
-### 3. React + Context (100%)
-- ✅ AppStateContext - إدارة حالة كاملة مع جميع العمليات
-- ✅ SettingsContext - إدارة إعدادات كاملة مع 7 أنماط تاريخ
-- ✅ TitleBar Component - مع قائمة اختصارات
-- ✅ Header Component - مع تاريخ ووقت حي
-
-### 4. Styles (100%)
-- ✅ CSS Variables شاملة
-- ✅ دعم RTL كامل
-- ✅ خطوط Tajawal (5 أوزان)
-- ✅ أنماط title bar وheader
+✅ **Infrastructure:**
+- Database (15 tables ready)
+- Express Server (working)
+- Electron IPC (setup)
+- Testing Framework
 
 ---
 
-## 📋 ما يجب إكماله
+## 🎯 Next Module: Filtered Faxes Management
 
-المشروع الحالي يحتاج إلى **إنشاء مكونات UI ووظائف** لجعله تطبيقاً عاملاً كاملاً.
+### Overview
+Filtered Faxes are extracted pages from Original Faxes. They represent the actual documents that need replies.
 
-### المرحلة A: IPC Handlers (ضروري)
+### Key Features
+1. **Link to Original Fax** - Each filtered fax belongs to one original fax
+2. **Page Selection** - Select specific pages from the original PDF
+3. **Page Ordering** - Custom page order in the filtered fax
+4. **Primary Page** - Mark one page as primary (for thumbnails/previews)
+5. **One-to-One with Reply** - Each filtered fax can have one reply
+6. **Date Inheritance** - Inherits uploaded_at from original fax
 
-يجب إنشاء handlers في `electron/ipc/` لدعم العمليات:
+### Database Structure (Already Created)
+```sql
+-- Main table
+filtered_faxes (
+  id, original_fax_id, file_id, name, note,
+  UNIQUE(id, original_fax_id) -- for page relationship
+)
 
-#### 1. file-handlers.js
-```javascript
-// اختيار ملفات ومجلدات
-selectFile(options)
-selectFolder(title)
-selectMultipleFiles(options)
-openFile(path)
-openFolder(path)
-copyFile(source, destination)
-deleteFile(path)
-fileExists(path)
+-- Pages mapping
+filtered_fax_pages (
+  id, original_fax_id, filtered_fax_id,
+  source_page_number, page_order, is_primary,
+  UNIQUE(original_fax_id, source_page_number), -- one page = one fax
+  UNIQUE(filtered_fax_id, page_order) -- ordered pages
+)
 ```
-
-#### 2. document-handlers.js
-```javascript
-// عمليات المستندات
-copyFileToAssets(sourcePath, categoryId, documentId)
-deleteFileFromAssets(relativePath)
-createDocumentCopy(categoryId, documentId, copyNumber)
-deleteDocumentCopy(categoryId, documentId, copyNumber)
-openCopiesFolder(categoryId, documentId)
-openTodayCopiesFolder(date)
-```
-
-#### 3. thumbnail-handlers.js
-```javascript
-// نظام المعاينات
-generateThumbnail(filePath)
-getThumbnailPath(filePath)
-cleanupOldThumbnails()
-```
-
-#### 4. print-handlers.js
-```javascript
-// الطباعة
-printFile(filePath)
-printMultipleFiles(filePaths[])
-mergeWordFiles(filePaths[], outputPath)
-```
-
-### المرحلة B: Common Components (أساسي)
-
-إنشاء مكونات في `src/components/common/`:
-
-#### 1. Button.jsx
-```jsx
-// أزرار بأنماط مختلفة
-<Button variant="primary|secondary|danger" size="sm|md|lg" />
-```
-
-#### 2. Modal.jsx
-```jsx
-// نافذة منبثقة قابلة لإعادة الاستخدام
-<Modal isOpen={} onClose={} title={}>
-  {children}
-</Modal>
-```
-
-#### 3. Input.jsx
-```jsx
-// حقل إدخال
-<Input type="text|number|date" value={} onChange={} />
-```
-
-#### 4. FileInput.jsx
-```jsx
-// اختيار ملفات مع Electron dialog
-<FileInput onSelect={} accept="*|.pdf|.docx" multiple />
-```
-
-#### 5. IconPicker.jsx & EmojiPicker.jsx
-```jsx
-// اختيار أيقونة أو إيموجي
-<IconPicker onSelect={} />
-<EmojiPicker onSelect={} />
-```
-
-### المرحلة C: Feature Components (الوظائف الرئيسية)
-
-#### 1. Categories System
-في `src/components/categories/`:
-- CategoryCard.jsx - عرض فئة
-- CategoryGrid.jsx - شبكة الفئات
-- AddCategoryModal.jsx - إضافة فئة جديدة
-- EditCategoryModal.jsx - تعديل فئة
-
-#### 2. Documents System
-في `src/components/documents/`:
-- DocumentCard.jsx - عرض مستند
-- DocumentGrid.jsx - شبكة المستندات
-- AddDocumentModal.jsx - إضافة مستند
-- EditDocumentModal.jsx - تعديل مستند
-- DocumentDetailModal.jsx - تفاصيل المستند
-
-#### 3. Fax System
-في `src/components/faxes/`:
-- OriginalFaxSection.jsx - قسم الفاكس الأصلي
-- FaxCard.jsx - بطاقة فاكس
-- FaxGrid.jsx - شبكة الفاكسات
-- UploadFaxModal.jsx - رفع فاكس
-- FilterFaxModal.jsx - فلترة الفاكسات
-- FaxReplyModal.jsx - الرد على فاكس
-
-#### 4. Today's Files
-في `src/components/files/`:
-- FilesList.jsx - قائمة الملفات
-- FileItem.jsx - عنصر ملف
-- FileThumbnail.jsx - معاينة
-- SelectionToolbar.jsx - شريط التحديد
-
-#### 5. Reminders, Lists, Templates
-- src/components/reminders/
-- src/components/lists/
-- src/components/templates/
-- src/components/settings/
-
-### المرحلة D: Services (الخدمات)
-
-إنشاء في `src/services/`:
-- electronAPI.js - واجهة موحدة لـ IPC
-- fileService.js - عمليات الملفات
-- thumbnailService.js - المعاينات
-- printService.js - الطباعة
-- dateService.js - تنسيق التواريخ
-
-### المرحلة E: Custom Hooks
-
-إنشاء في `src/hooks/`:
-- useTodayFiles.js - تحميل ملفات اليوم
-- useFileOperations.js - عمليات الملفات
-- useThumbnail.js - توليد معاينات
-- useSearch.js - البحث
-- useFilter.js - الفلترة
 
 ---
 
-## 🔢 تقدير الوقت
+## 📝 Implementation Checklist
 
-### حسب التجربة:
-- **IPC Handlers**: 2-3 أيام
-- **Common Components**: 2-3 أيام
-- **Categories + Documents**: 3-4 أيام
-- **Fax System**: 3-4 أيام
-- **Files + Thumbnails**: 2-3 أيام
-- **Reminders + Lists + Templates**: 3-4 أيام
-- **Services + Hooks**: 2-3 أيام
-- **Testing + Fixes**: 3-4 أيام
+### 1. Repository Layer
+```
+[ ] Create: src/shared/repositories/filteredFaxesRepository.js
 
-**المجموع**: 20-28 يوم عمل (4-6 أسابيع)
+Methods needed:
+- create(originalFaxId, name, pages, note)
+- getAll()
+- getById(id)
+- getByOriginalFaxId(originalFaxId)
+- update(id, data)
+- delete(id)
+- addPages(filteredFaxId, pages)
+- removePages(filteredFaxId, pageIds)
+- reorderPages(filteredFaxId, pageOrders)
+- setPrimaryPage(filteredFaxId, pageId)
+- getPages(filteredFaxId)
+- getPageDetails(pageId)
+- checkIfPageUsed(originalFaxId, pageNumber)
+- getUnusedPages(originalFaxId)
+- getStatistics(filteredFaxId)
+```
+
+### 2. Controller Layer
+```
+[ ] Create: src/shared/controllers/filteredFaxesController.js
+
+Dependencies:
+- FilteredFaxesRepository
+- OriginalFaxesRepository
+- FilesRepository
+- FileSystemUtils
+
+Methods needed:
+- createFilteredFax(originalFaxId, name, pageNumbers, note)
+  * Validate original fax exists
+  * Validate page numbers are valid
+  * Check pages not already used
+  * Extract pages from original PDF
+  * Create new PDF file
+  * Create database records (filtered_fax + pages)
+  * Return complete filtered fax with pages
+
+- getAllFilteredFaxes()
+- getFilteredFaxById(id)
+- getByOriginalFaxId(originalFaxId)
+- updateFilteredFax(id, { name, note })
+- deleteFilteredFax(id)
+  * Check if has reply
+  * Delete file
+  * Delete database record (pages cascade)
+
+- addPagesToFilteredFax(id, pageNumbers)
+  * Validate pages available
+  * Extract pages from original PDF
+  * Add to filtered fax PDF
+  * Create page records
+
+- removePagesFromFilteredFax(id, pageIds)
+  * Cannot remove primary page if it's the only one
+  * Regenerate PDF without those pages
+  * Delete page records
+
+- reorderPages(id, pageOrders)
+  * Update page_order for each page
+  * Regenerate PDF in new order
+
+- setPrimaryPage(id, pageId)
+  * Validate page belongs to this fax
+  * Update is_primary
+
+- getPages(id)
+- getUnusedPages(originalFaxId)
+- getStatistics(id)
+- checkDependencies(id) -- check if has reply
+```
+
+### 3. IPC Layer
+```
+[ ] Create: src/main/ipc/filteredFaxesIpc.js
+
+Handlers:
+- filtered-faxes:create
+- filtered-faxes:get-all
+- filtered-faxes:get-by-id
+- filtered-faxes:get-by-original-fax
+- filtered-faxes:update
+- filtered-faxes:delete
+- filtered-faxes:add-pages
+- filtered-faxes:remove-pages
+- filtered-faxes:reorder-pages
+- filtered-faxes:set-primary-page
+- filtered-faxes:get-pages
+- filtered-faxes:get-unused-pages
+- filtered-faxes:get-statistics
+- filtered-faxes:check-dependencies
+
+[ ] Update: src/main/ipc/index.js
+- Import and register filteredFaxesHandlers
+
+[ ] Update: src/preload/preload.js
+- Add window.api.filteredFaxes
+```
+
+### 4. Express Routes
+```
+[ ] Create: server/routes/filteredFaxesRoutes.js
+
+Endpoints:
+POST   /api/filtered-faxes
+       Body: { original_fax_id, name, page_numbers[], note }
+
+GET    /api/filtered-faxes
+GET    /api/filtered-faxes/by-original-fax/:originalFaxId
+GET    /api/filtered-faxes/:id
+PUT    /api/filtered-faxes/:id
+       Body: { name, note }
+
+DELETE /api/filtered-faxes/:id
+
+POST   /api/filtered-faxes/:id/pages
+       Body: { page_numbers[] }
+
+DELETE /api/filtered-faxes/:id/pages
+       Body: { page_ids[] }
+
+PUT    /api/filtered-faxes/:id/pages/reorder
+       Body: { page_orders: [{ id, order }] }
+
+PUT    /api/filtered-faxes/:id/pages/:pageId/primary
+
+GET    /api/filtered-faxes/:id/pages
+GET    /api/filtered-faxes/:id/unused-pages
+GET    /api/filtered-faxes/:id/statistics
+GET    /api/filtered-faxes/:id/dependencies
+
+GET    /api/filtered-faxes/:id/file
+GET    /api/filtered-faxes/:id/file-read
+GET    /api/filtered-faxes/:id/file-open
+
+[ ] Update: server/index.js
+- Import FilteredFaxesRepository, Controller
+- Create instances
+- Register routes
+```
+
+### 5. Testing
+```
+[ ] Create: test-filtered-faxes-management.js
+- Test create filtered fax
+- Test page extraction
+- Test page ordering
+- Test primary page
+- Test unused pages detection
+- Test delete with dependencies
+
+[ ] Update: test-api-endpoints.js
+- Add filtered faxes endpoints
+```
+
+### 6. Documentation
+```
+[ ] Create: docs/FILTERED_FAXES_API.md
+- Complete API reference
+- Request/response examples
+
+[ ] Create: FILTERED_FAXES_COMPLETE.md
+- Implementation summary
+- Features overview
+
+[ ] Update: PROJECT_STATUS.md
+- Add Filtered Faxes section
+- Update progress percentage
+```
 
 ---
 
-## 💡 نصائح للتطوير
+## 🔧 Key Implementation Details
 
-### 1. البداية الصحيحة
-ابدأ بالترتيب:
-1. ✅ IPC Handlers (أهم شيء!)
-2. ✅ Common Components
-3. ✅ Categories System
-4. ✅ Documents System
-5. باقي المكونات
+### PDF Page Extraction
 
-### 2. الاختبار المستمر
-بعد كل مكون:
-```bash
-npm run dev        # نافذة 1
-npm run electron:dev  # نافذة 2
+Use existing `extractPdfPages()` from `fileSystem.js`:
+```javascript
+const pages = await fileSystem.extractPdfPages(
+  originalFaxFile.stored_path,
+  pageNumbers, // [1, 3, 5]
+  outputPath
+);
 ```
 
-### 3. استخدام Context
-Context جاهز للاستخدام:
-```jsx
-import { useAppState } from '../context/AppStateContext';
-import { useSettings } from '../context/SettingsContext';
+### Page Validation
 
-function MyComponent() {
-  const { appState, addCategory, deleteCategory } = useAppState();
-  const { settings, updateSettings } = useSettings();
-  
-  // استخدم البيانات والعمليات
-}
+Before creating filtered fax:
+1. Check original fax exists
+2. Validate page numbers are within PDF page count
+3. Check each page is not already used in another filtered fax
+4. Ensure at least one page is selected
+
+### Primary Page Logic
+
+- One filtered fax = exactly one primary page
+- Primary page is marked for thumbnails/previews
+- If primary page is deleted, auto-assign new primary
+- If only one page, it must be primary
+
+### Date Inheritance
+
+```javascript
+// Filtered fax shows date from original fax
+const filteredFax = await getById(id);
+const originalFax = await originalFaxesRepo.getById(
+  filteredFax.original_fax_id
+);
+const displayDate = originalFax.uploaded_at;
 ```
 
-### 4. استخدام Electron API
-```jsx
-// اختيار ملف
-const result = await window.electronAPI.selectFile({
-  title: 'اختر ملف',
-  filters: [{ name: 'PDF', extensions: ['pdf'] }]
+### Delete Safety
+
+Cannot delete filtered fax if:
+- It has a reply (check replies table)
+- Show error: "Cannot delete. This filtered fax has a reply."
+
+---
+
+## 🧪 Testing Scenarios
+
+### Scenario 1: Create Filtered Fax
+```javascript
+// Original fax has 10 pages
+// Extract pages 2, 5, 7 into new filtered fax
+const filteredFax = await create({
+  original_fax_id: 1,
+  name: "Important Pages",
+  page_numbers: [2, 5, 7],
+  note: "Main content only"
 });
 
-// نسخ ملف
-await window.electronAPI.copyFileToAssets(source, dest);
-
-// طباعة
-await window.electronAPI.printFile(filePath);
+// Result:
+// - New PDF file with 3 pages
+// - 3 records in filtered_fax_pages
+// - page 2 -> order 1
+// - page 5 -> order 2
+// - page 7 -> order 3 (primary by default)
 ```
 
----
-
-## 🎯 الأولوية القصوى
-
-إذا كان الوقت محدوداً، ركز على:
-
-### الحد الأدنى الوظيفي (MVP):
-1. ✅ **IPC Handlers** (file, document) - يوم واحد
-2. ✅ **Button + Modal + Input** - يوم واحد
-3. ✅ **Categories System** - يومان
-4. ✅ **Documents System** - يومان
-
-مع هذا يمكنك الحصول على تطبيق وظيفي أساسي في **6 أيام**.
-
----
-
-## 📚 مراجع للكود
-
-### من المشروع القديم:
-```
-army_system/
-├── script.js     - جميع الوظائف (4063 سطر)
-├── style.css     - جميع الأنماط (5542 سطر)
-├── index.html    - البنية الكاملة (1824 سطر)
-```
-
-يمكنك:
-1. نسخ الوظائف من `script.js`
-2. تحويلها إلى React Components
-3. استخدام Context بدلاً من appState العالمي
-
-### مثال التحويل:
+### Scenario 2: Reorder Pages
 ```javascript
-// القديم (vanilla JS)
-function addCategory(category) {
-  appState.categories.push(category);
-  saveData();
-  renderCategories();
-}
+// Change order to [5, 2, 7]
+await reorderPages(filteredFaxId, [
+  { page_id: pageId_5, order: 1 },
+  { page_id: pageId_2, order: 2 },
+  { page_id: pageId_7, order: 3 }
+]);
 
-// الجديد (React + Context)
-const { addCategory } = useAppState();
-await addCategory(category); // يحفظ ويحدث تلقائياً
+// Regenerate PDF with new page order
+```
+
+### Scenario 3: Get Unused Pages
+```javascript
+// Original fax has pages 1-10
+// Pages 2, 5, 7 are used in filtered fax A
+// Pages 3, 9 are used in filtered fax B
+const unused = await getUnusedPages(originalFaxId);
+// Returns: [1, 4, 6, 8, 10]
+```
+
+### Scenario 4: Cannot Reuse Page
+```javascript
+// Try to create new filtered fax with page 5
+// But page 5 is already in filtered fax A
+const result = await create({
+  original_fax_id: 1,
+  page_numbers: [5, 8]
+});
+// Error: "Page 5 is already used in another filtered fax"
 ```
 
 ---
 
-## ✅ ما يجب أن تعرفه
+## 📊 Expected Statistics
 
-### البنية الأساسية جاهزة 100%!
-- ✅ Context لإدارة جميع البيانات
-- ✅ Settings لجميع الإعدادات
-- ✅ Electron معد تماماً
-- ✅ Styles كاملة
-- ✅ RTL Support جاهز
-
-### أنت الآن بحاجة فقط إلى:
-1. كتابة IPC Handlers
-2. إنشاء UI Components
-3. ربطهم مع Context
-
-### الكود منظم ونظيف!
-- كل شيء في مكانه الصحيح
-- التبعيات واضحة
-- البنية قابلة للتوسع
-- الصيانة سهلة
+For a filtered fax, statistics should show:
+```javascript
+{
+  id: 1,
+  name: "Important Pages",
+  original_fax_id: 1,
+  page_count: 3,
+  pages: [
+    { source_page: 2, order: 1, is_primary: false },
+    { source_page: 5, order: 2, is_primary: false },
+    { source_page: 7, order: 3, is_primary: true }
+  ],
+  has_reply: true,
+  reply_status: "draft",
+  file: {
+    id: 15,
+    name: "important_pages.pdf",
+    size_bytes: 125000
+  }
+}
+```
 
 ---
 
-## 🚀 البدء الآن
+## 🎯 Success Criteria
+
+Filtered Faxes Management is complete when:
+
+- ✅ Can create filtered fax from original fax pages
+- ✅ Pages are correctly extracted and ordered
+- ✅ Primary page is tracked
+- ✅ Cannot reuse pages across filtered faxes
+- ✅ Can reorder pages (PDF regenerates)
+- ✅ Can add/remove pages
+- ✅ Cannot delete if has reply
+- ✅ Shows unused pages for original fax
+- ✅ Statistics are accurate
+- ✅ All REST endpoints work
+- ✅ All IPC handlers work
+- ✅ Tests pass
+- ✅ Documentation complete
+
+---
+
+## 📚 References
+
+- **Files Management** - Use for file operations
+- **Original Faxes** - Parent entity
+- **fileSystem.js** - PDF extraction utilities
+- **Better-sqlite3** - Transaction support needed
+
+---
+
+## 💡 Tips
+
+1. **Use Transactions** - Creating filtered fax involves multiple operations
+2. **Validate Early** - Check pages before PDF extraction
+3. **Regenerate PDF** - When pages change, regenerate the PDF file
+4. **Clear Errors** - Give specific error messages for validation failures
+5. **Cascade Deletes** - Database handles page cascade, but check replies first
+6. **Primary Page** - Always ensure exactly one primary page exists
+
+---
+
+## 🚀 Ready to Start?
 
 ```bash
-# 1. تأكد من تثبيت التبعيات
-cd c:\Users\moham\OneDrive\Desktop\army_system_react
-npm install
-
-# 2. شغل وضع التطوير
-# نافذة 1:
-npm run dev
-
-# نافذة 2:
-npm run electron:dev
-
-# 3. ابدأ بكتابة أول IPC handler
-# electron/ipc/file-handlers.js
+# When ready to implement:
+# 1. Read this checklist
+# 2. Create Repository
+# 3. Create Controller
+# 4. Create IPC handlers
+# 5. Create Express routes
+# 6. Test thoroughly
+# 7. Document everything
 ```
 
----
-
-**البنية الأساسية مكتملة 100%! الآن فقط ابنِ المكونات وستحصل على تطبيق كامل.**
-
+**Let me know when you want to start Filtered Faxes Management!**

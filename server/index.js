@@ -12,8 +12,22 @@ import { fileURLToPath } from 'url';
 import Database from 'better-sqlite3';
 import fs from 'fs';
 import os from 'os';
+import { initializeTables } from '../src/main/database/tables/index.js';
 import SettingsRepository from '../src/shared/repositories/settingsRepository.js';
 import SettingsController from '../src/shared/controllers/settingsController.js';
+import FilesRepository from '../src/shared/repositories/filesRepository.js';
+import FilesController from '../src/shared/controllers/filesController.js';
+import OriginalFaxesRepository from '../src/shared/repositories/originalFaxesRepository.js';
+import OriginalFaxesController from '../src/shared/controllers/originalFaxesController.js';
+import FilteredFaxesRepository from '../src/shared/repositories/filteredFaxesRepository.js';
+import FilteredFaxesController from '../src/shared/controllers/filteredFaxesController.js';
+import RepliesRepository from '../src/shared/repositories/repliesRepository.js';
+import RepliesController from '../src/shared/controllers/repliesController.js';
+import createSettingsRoutes from './routes/settingsRoutes.js';
+import createFilesRoutes from './routes/filesRoutes.js';
+import createOriginalFaxesRoutes from './routes/originalFaxesRoutes.js';
+import createFilteredFaxesRoutes from './routes/filteredFaxesRoutes.js';
+import createRepliesRoutes from './routes/repliesRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -53,18 +67,10 @@ async function startServer() {
 
   console.log('✅ Database initialized');
 
-  // Create tables
-  console.log('🔄 Creating tables...');
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS settings (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      key TEXT NOT NULL UNIQUE,
-      value TEXT,
-      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-  `);
-
-  console.log('✅ Tables created');
+  // Create all 15 tables
+  console.log('🔄 Creating all 15 tables...');
+  initializeTables(db);
+  console.log('✅ All 15 tables created with indexes');
 
   // Initialize Repository and Controller
   const settingsRepository = new SettingsRepository(db);
@@ -73,109 +79,58 @@ async function startServer() {
     null // No Electron app in dev mode
   );
 
+  const filesRepository = new FilesRepository(db);
+  const filesController = new FilesController(
+    filesRepository,
+    null // No Electron app in dev mode
+  );
+
+  const originalFaxesRepository = new OriginalFaxesRepository(db);
+  const originalFaxesController = new OriginalFaxesController(
+    originalFaxesRepository,
+    filesRepository,
+    null // No Electron app in dev mode
+  );
+
+  const filteredFaxesRepository = new FilteredFaxesRepository(db);
+  const filteredFaxesController = new FilteredFaxesController(
+    filteredFaxesRepository,
+    originalFaxesRepository,
+    filesRepository,
+    null // No Electron app in dev mode
+  );
+
+  const repliesRepository = new RepliesRepository(db);
+  const repliesController = new RepliesController(
+    repliesRepository,
+    filteredFaxesRepository,
+    filesRepository,
+    null // No Electron app in dev mode
+  );
+
   // Initialize default settings (async - wait for it!)
   const documentsPath = path.join(os.homedir(), 'Documents');
   await settingsController.initializeDefaults(documentsPath);
 
   console.log('✅ Default settings initialized');
+  console.log('✅ All controllers initialized');
 
-  // ==================== Settings API Routes ====================
+  // ==================== API Routes ====================
 
-  /**
-   * GET /api/settings - Get all settings
-   */
-  app.get('/api/settings', async (req, res) => {
-    const result = await settingsController.getSettings();
-    
-    if (result.success) {
-      res.json(result);
-    } else {
-      res.status(500).json(result);
-    }
-  });
+  // Settings routes
+  app.use('/api/settings', createSettingsRoutes(settingsController));
 
-  /**
-   * GET /api/settings/:key - Get single setting
-   */
-  app.get('/api/settings/:key', async (req, res) => {
-    const { key } = req.params;
-    const result = await settingsController.getSetting(key);
-    
-    if (result.success) {
-      res.json(result);
-    } else {
-      res.status(500).json(result);
-    }
-  });
+  // Files routes
+  app.use('/api/files', createFilesRoutes(filesController));
 
-  /**
-   * POST /api/settings - Update multiple settings
-   */
-  app.post('/api/settings', async (req, res) => {
-    const settings = req.body;
-    const result = await settingsController.updateSettings(settings);
-    
-    if (result.success) {
-      res.json(result);
-    } else {
-      res.status(400).json(result);
-    }
-  });
+  // Original Faxes routes
+  app.use('/api/original-faxes', createOriginalFaxesRoutes(originalFaxesController));
 
-  /**
-   * PUT /api/settings/:key - Update single setting
-   */
-  app.put('/api/settings/:key', async (req, res) => {
-    const { key } = req.params;
-    const { value } = req.body;
-    const result = await settingsController.updateSetting(key, value);
-    
-    if (result.success) {
-      res.json(result);
-    } else {
-      res.status(400).json(result);
-    }
-  });
+  // Filtered Faxes routes
+  app.use('/api/filtered-faxes', createFilteredFaxesRoutes(filteredFaxesController));
 
-  /**
-   * POST /api/settings/formatted-path - Get formatted path
-   */
-  app.post('/api/settings/formatted-path', async (req, res) => {
-    const { filename, date: dateString } = req.body;
-    const date = dateString ? new Date(dateString) : new Date();
-    
-    const result = await settingsController.getFormattedPath(filename, date);
-    
-    if (result.success) {
-      res.json(result);
-    } else {
-      res.status(500).json(result);
-    }
-  });
-
-  /**
-   * POST /api/settings/validate-path - Validate path
-   */
-  app.post('/api/settings/validate-path', async (req, res) => {
-    const { path: dirPath } = req.body;
-    const result = await settingsController.validatePath(dirPath);
-    
-    res.json(result);
-  });
-
-  /**
-   * POST /api/settings/ensure-directory - Ensure directory exists
-   */
-  app.post('/api/settings/ensure-directory', async (req, res) => {
-    const { directory } = req.body;
-    const result = await settingsController.ensureDirectory(directory);
-    
-    if (result.success) {
-      res.json(result);
-    } else {
-      res.status(500).json(result);
-    }
-  });
+  // Replies routes
+  app.use('/api/replies', createRepliesRoutes(repliesController));
 
   // ==================== Health Check ====================
 
@@ -200,14 +155,86 @@ async function startServer() {
     console.log(`📊 Database Size: ${(fs.statSync(dbPath).size / 1024).toFixed(2)} KB`);
     console.log('');
     console.log('📋 Available Endpoints:');
-    console.log('   GET    /health');
-    console.log('   GET    /api/settings');
-    console.log('   GET    /api/settings/:key');
-    console.log('   POST   /api/settings');
-    console.log('   PUT    /api/settings/:key');
-    console.log('   POST   /api/settings/formatted-path');
-    console.log('   POST   /api/settings/validate-path');
-    console.log('   POST   /api/settings/ensure-directory');
+    console.log('');
+    console.log('   🏥 Health Check:');
+    console.log('      GET    /health');
+    console.log('');
+    console.log('   ⚙️  Settings API (7 endpoints):');
+    console.log('      GET    /api/settings');
+    console.log('      GET    /api/settings/:key');
+    console.log('      POST   /api/settings');
+    console.log('      PUT    /api/settings/:key');
+    console.log('      POST   /api/settings/formatted-path');
+    console.log('      POST   /api/settings/validate-path');
+    console.log('      POST   /api/settings/ensure-directory');
+    console.log('');
+    console.log('   📁 Files API (14 endpoints):');
+    console.log('      POST   /api/files/upload');
+    console.log('      GET    /api/files');
+    console.log('      GET    /api/files/by-folder/:folderId');
+    console.log('      GET    /api/files/pinned');
+    console.log('      GET    /api/files/:id');
+    console.log('      PUT    /api/files/:id');
+    console.log('      DELETE /api/files/:id');
+    console.log('      POST   /api/files/:id/clone');
+    console.log('      POST   /api/files/:id/move');
+    console.log('      POST   /api/files/:id/pin');
+    console.log('      POST   /api/files/:id/unpin');
+    console.log('      GET    /api/files/:id/pdf-pages');
+    console.log('      GET    /api/files/:id/read');
+    console.log('      GET    /api/files/:id/open');
+    console.log('');
+    console.log('   📠 Original Faxes API (18 endpoints):');
+    console.log('      POST   /api/original-faxes/upload');
+    console.log('      GET    /api/original-faxes');
+    console.log('      GET    /api/original-faxes/dates');
+    console.log('      GET    /api/original-faxes/by-date');
+    console.log('      GET    /api/original-faxes/:id');
+    console.log('      PUT    /api/original-faxes/:id');
+    console.log('      DELETE /api/original-faxes/:id');
+    console.log('      POST   /api/original-faxes/:id/clone');
+    console.log('      POST   /api/original-faxes/:id/move-file');
+    console.log('      POST   /api/original-faxes/:id/pin-file');
+    console.log('      POST   /api/original-faxes/:id/unpin-file');
+    console.log('      GET    /api/original-faxes/:id/file');
+    console.log('      GET    /api/original-faxes/:id/file-read');
+    console.log('      GET    /api/original-faxes/:id/file-open');
+    console.log('      GET    /api/original-faxes/:id/pdf-pages');
+    console.log('      GET    /api/original-faxes/:id/dependencies');
+    console.log('      GET    /api/original-faxes/:id/statistics');
+    console.log('      GET    /api/original-faxes/date/:date/statistics');
+    console.log('');
+    console.log('   📄 Filtered Faxes API (14 endpoints):');
+    console.log('      POST   /api/filtered-faxes');
+    console.log('      GET    /api/filtered-faxes');
+    console.log('      GET    /api/filtered-faxes/by-original-fax/:originalFaxId');
+    console.log('      GET    /api/filtered-faxes/:id');
+    console.log('      PUT    /api/filtered-faxes/:id');
+    console.log('      DELETE /api/filtered-faxes/:id');
+    console.log('      GET    /api/filtered-faxes/:id/pages');
+    console.log('      GET    /api/filtered-faxes/unused-pages/:originalFaxId');
+    console.log('      PUT    /api/filtered-faxes/:id/pages/:pageId/primary');
+    console.log('      GET    /api/filtered-faxes/:id/statistics');
+    console.log('      GET    /api/filtered-faxes/:id/dependencies');
+    console.log('      GET    /api/filtered-faxes/:id/file');
+    console.log('      GET    /api/filtered-faxes/:id/file-read');
+    console.log('      GET    /api/filtered-faxes/:id/file-open');
+    console.log('');
+    console.log('   ✉️  Replies API (14 endpoints):');
+    console.log('      POST   /api/replies');
+    console.log('      GET    /api/replies');
+    console.log('      GET    /api/replies/by-filtered-fax/:filteredFaxId');
+    console.log('      GET    /api/replies/:id');
+    console.log('      PUT    /api/replies/:id');
+    console.log('      DELETE /api/replies/:id');
+    console.log('      POST   /api/replies/:id/attachments');
+    console.log('      DELETE /api/replies/:id/attachments/:attachmentId');
+    console.log('      GET    /api/replies/:id/attachments');
+    console.log('      PUT    /api/replies/:id/attachments/reorder');
+    console.log('      GET    /api/replies/:id/statistics');
+    console.log('      GET    /api/replies/:id/file');
+    console.log('      GET    /api/replies/:id/file-read');
+    console.log('      GET    /api/replies/:id/file-open');
     console.log('='.repeat(60));
     console.log('');
     console.log('💡 Press Ctrl+C to stop the server');
