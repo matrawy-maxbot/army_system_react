@@ -111,6 +111,23 @@ contextBridge.exposeInMainWorld('api', {
     getReplies: (templateId) => ipcRenderer.invoke('templates:get-replies', templateId)
   },
 
+  // Lists API
+  lists: {
+    create: (data) => ipcRenderer.invoke('lists:create', data),
+    getAll: () => ipcRenderer.invoke('lists:get-all'),
+    getById: (id) => ipcRenderer.invoke('lists:get-by-id', id),
+    getWithItems: (id) => ipcRenderer.invoke('lists:get-with-items', id),
+    update: (id, data) => ipcRenderer.invoke('lists:update', id, data),
+    delete: (id) => ipcRenderer.invoke('lists:delete', id),
+    updateSortOrder: (listOrders) => ipcRenderer.invoke('lists:update-sort-order', listOrders),
+    getItems: (listId) => ipcRenderer.invoke('lists:get-items', listId),
+    addItem: (data) => ipcRenderer.invoke('lists:add-item', data),
+    removeItem: (data) => ipcRenderer.invoke('lists:remove-item', data),
+    checkItem: (data) => ipcRenderer.invoke('lists:check-item', data),
+    clear: (listId) => ipcRenderer.invoke('lists:clear', listId),
+    getItemLists: (data) => ipcRenderer.invoke('lists:get-item-lists', data)
+  },
+
   // Window API
   window: {
     minimize: () => ipcRenderer.send('window:minimize'),

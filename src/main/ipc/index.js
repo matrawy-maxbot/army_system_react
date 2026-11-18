@@ -11,6 +11,7 @@ import { registerOriginalFaxesHandlers, unregisterOriginalFaxesHandlers } from "
 import { registerFilteredFaxesHandlers } from "./filteredFaxesIpc.js";
 import { registerRepliesHandlers } from "./repliesIpc.js";
 import { registerTemplatesHandlers } from "./templatesIpc.js";
+import { registerListsHandlers } from "./listsIpc.js";
 
 /**
  * Register all IPC handlers
@@ -21,7 +22,8 @@ export function registerAllHandlers(
   originalFaxesController,
   filteredFaxesController,
   repliesController,
-  templatesController
+  templatesController,
+  listsController
 ) {
   console.log("📡 Registering IPC handlers...");
   
@@ -42,6 +44,9 @@ export function registerAllHandlers(
   
   // Templates
   if (templatesController) registerTemplatesHandlers(templatesController);
+  
+  // Lists
+  if (listsController) registerListsHandlers(listsController);
   
   // TODO: Add more handlers as we build them
   // registerArchiveHandlers();

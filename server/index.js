@@ -25,12 +25,15 @@ import RepliesRepository from '../src/shared/repositories/repliesRepository.js';
 import RepliesController from '../src/shared/controllers/repliesController.js';
 import TemplatesRepository from '../src/shared/repositories/templatesRepository.js';
 import TemplatesController from '../src/shared/controllers/templatesController.js';
+import ListsRepository from '../src/shared/repositories/listsRepository.js';
+import ListsController from '../src/shared/controllers/listsController.js';
 import createSettingsRoutes from './routes/settingsRoutes.js';
 import createFilesRoutes from './routes/filesRoutes.js';
 import createOriginalFaxesRoutes from './routes/originalFaxesRoutes.js';
 import createFilteredFaxesRoutes from './routes/filteredFaxesRoutes.js';
 import createRepliesRoutes from './routes/repliesRoutes.js';
 import createTemplatesRoutes from './routes/templatesRoutes.js';
+import createListsRoutes from './routes/listsRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -119,6 +122,13 @@ async function startServer() {
     null // No Electron app in dev mode
   );
 
+  const listsRepository = new ListsRepository(db);
+  const listsController = new ListsController(
+    listsRepository,
+    filesRepository,
+    null // No Electron app in dev mode
+  );
+
   // Initialize default settings (async - wait for it!)
   const documentsPath = path.join(os.homedir(), 'Documents');
   await settingsController.initializeDefaults(documentsPath);
@@ -145,6 +155,9 @@ async function startServer() {
 
   // Templates routes
   app.use('/api/templates', createTemplatesRoutes(templatesController));
+
+  // Lists routes
+  app.use('/api/lists', createListsRoutes(listsController));
 
   // ==================== Health Check ====================
 
@@ -258,6 +271,21 @@ async function startServer() {
     console.log('      DELETE /api/templates/:id');
     console.log('      PUT    /api/templates/sort-order');
     console.log('      GET    /api/templates/:id/replies');
+    console.log('');
+    console.log('   📝 Lists API (13 endpoints):');
+    console.log('      POST   /api/lists');
+    console.log('      GET    /api/lists');
+    console.log('      GET    /api/lists/:id');
+    console.log('      GET    /api/lists/:id/with-items');
+    console.log('      PUT    /api/lists/:id');
+    console.log('      DELETE /api/lists/:id');
+    console.log('      PUT    /api/lists/sort-order');
+    console.log('      GET    /api/lists/:id/items');
+    console.log('      POST   /api/lists/:id/items');
+    console.log('      DELETE /api/lists/:id/items');
+    console.log('      GET    /api/lists/:id/check-item');
+    console.log('      DELETE /api/lists/:id/clear');
+    console.log('      GET    /api/lists/item-lists');
     console.log('='.repeat(60));
     console.log('');
     console.log('💡 Press Ctrl+C to stop the server');
