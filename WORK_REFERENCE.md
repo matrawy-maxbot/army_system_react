@@ -1,6 +1,6 @@
 # 🎯 Work Reference - Army System Backend
 
-## ✅ ما تم إنجازه (5/10 modules = 50%)
+## ✅ ما تم إنجازه (6/10 modules = 60%)
 
 ### 1. Settings Management ✅
 - Repository: 12 methods
@@ -40,6 +40,16 @@
 - One-to-one with filtered_faxes
 - Status workflow: draft → in_progress → completed
 - Reply attachments support
+
+### 6. Templates Management ✅
+- Repository: 13 methods
+- Controller: 7 methods
+- IPC: 7 handlers
+- Routes: 7 endpoints
+- PDF/DOCX only validation
+- Name uniqueness constraint
+- Cannot delete if used by replies
+- Sort order support
 
 ---
 
@@ -151,23 +161,6 @@ constructor(ownRepo, ...dependentRepos, app = null) {
 ---
 
 ## ⏳ المتبقي (Next Modules)
-
-### 6. Templates Management (NEXT)
-**Independent module**
-
-**Must Have:**
-- file_id for template PDF/DOCX
-- name, sort_order
-- Used by replies (optional)
-
-**Key Rules:**
-- Cannot delete if used by any reply
-- Sort order for UI display
-
-**Tables:**
-```sql
-templates (id, file_id UNIQUE, name, sort_order)
-```
 
 ---
 
@@ -378,38 +371,38 @@ npm run server
 
 ## 📊 Progress Tracking
 
-### Completed: 5 modules
+### Completed: 6 modules
 - Settings ✅
 - Files ✅
 - Original Faxes ✅
 - Filtered Faxes ✅
 - Replies ✅
+- Templates ✅
 
 ### In Progress: 0 modules
 
-### Remaining: 5 modules
-1. Templates (NEXT)
-2. Lists
-3. Reminders
-4. Tasks
-5. Archive Categories & Folders
+### Remaining: 4 modules
+1. Lists (NEXT)
+2. Reminders
+3. Tasks
+4. Archive Categories & Folders
 
-**Real Progress: 5/10 = 50%**
+**Real Progress: 6/10 = 60%**
 
 ---
 
 ## 🎯 Current State
 
 ### APIs Ready
-- REST: 68 endpoints (1 health + 67 API)
-- IPC: 70 handlers
-- **Total: 138 APIs**
+- REST: 75 endpoints (1 health + 74 API)
+- IPC: 77 handlers
+- **Total: 152 APIs**
 
 ### Server Working
 ```bash
 npm run server
 # Port 3001
-# All 4 modules accessible
+# All 6 modules accessible
 ```
 
 ### Database
@@ -440,24 +433,25 @@ node test-api-endpoints.js
 
 ## 🎯 Next Action
 
-**START: Templates Management**
+**START: Lists Management**
 
-1. Create `src/shared/repositories/templatesRepository.js`
-2. Create `src/shared/controllers/templatesController.js`
-3. Create `src/main/ipc/templatesIpc.js`
-4. Create `server/routes/templatesRoutes.js`
+1. Create `src/shared/repositories/listsRepository.js`
+2. Create `src/shared/controllers/listsController.js`
+3. Create `src/main/ipc/listsIpc.js`
+4. Create `server/routes/listsRoutes.js`
 5. Update integration files
 6. Test server startup
 
 **Remember:**
 - Independent module (no dependencies)
-- file_id for template PDF/DOCX
-- Cannot delete if used by any reply
-- Sort order for UI display
+- Favorites list (id=1) is system list (cannot delete)
+- Many-to-many relationship with items
+- Items can be: file, original_fax, filtered_fax, reply
+- UNIQUE constraint on (list_id, item_type, file_id)
 
 ---
 
 **Last Updated:** Now  
-**Current Module:** Replies ✅  
-**Next Module:** Templates  
-**Progress:** 50% (5/10 major modules)
+**Current Module:** Templates ✅  
+**Next Module:** Lists  
+**Progress:** 60% (6/10 major modules)
