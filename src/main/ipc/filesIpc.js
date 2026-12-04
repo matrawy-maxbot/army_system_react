@@ -11,8 +11,10 @@ const { ipcMain, app, dialog } = electron;
 import database from '../database/connection/database.js';
 import FilesRepository from '../../shared/repositories/filesRepository.js';
 import FilesController from '../../shared/controllers/filesController.js';
+import ArchiveRepository from '../../shared/repositories/archiveRepository.js';
 
 let filesRepository = null;
+let archiveRepository = null;
 let filesController = null;
 
 /**
@@ -22,9 +24,11 @@ function initializeFilesService() {
   if (!filesRepository) {
     const db = database.connection;
     filesRepository = new FilesRepository(db);
+    archiveRepository = new ArchiveRepository(db);
     filesController = new FilesController(
       filesRepository,
-      app.getPath.bind(app) // Pass Electron's app.getPath
+      app.getPath.bind(app), // Pass Electron's app.getPath
+      archiveRepository // Pass archive repo for folder/category names
     );
   }
 
@@ -196,6 +200,14 @@ export function registerFilesHandlers() {
   ipcMain.handle('files:getStats', async () => {
     const controller = initializeFilesService();
     return await controller.getStats();
+  });
+
+  /**
+   * Get all cloned files
+   */
+  ipcMain.handle('files:getClonedFiles', async () => {
+    const controller = initializeFilesService();
+    return await controller.getClonedFiles();
   });
 
   /**

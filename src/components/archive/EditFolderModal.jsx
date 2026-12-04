@@ -4,30 +4,19 @@
  */
 
 import { useState, useEffect } from 'react';
-import { useAppState } from '../../context/AppStateContext';
+import { useArchive } from '../../context/ArchiveContext';
 import Modal from '../common/Modal';
 import Input from '../common/Input';
 import Button from '../common/Button';
 
 const EditFolderModal = ({ isOpen, onClose, folderId }) => {
-  const { appState, setAppState, saveData } = useAppState();
+  const { getFolderById, updateFolder } = useArchive();
   const [folderName, setFolderName] = useState('');
   const [folderDescription, setFolderDescription] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // العثور على المجلد
-  const findFolder = () => {
-    if (!appState.archiveCategories) return null;
-    
-    for (const category of appState.archiveCategories) {
-      const folder = category.folders?.find(f => f.id === folderId);
-      if (folder) return folder;
-    }
-    return null;
-  };
-
-  const currentFolder = findFolder();
+  const currentFolder = getFolderById(folderId);
 
   useEffect(() => {
     if (currentFolder) {
@@ -46,27 +35,16 @@ const EditFolderModal = ({ isOpen, onClose, folderId }) => {
     setError('');
 
     try {
-      const updatedCategories = appState.archiveCategories.map(cat => ({
-        ...cat,
-        folders: cat.folders?.map(f => {
-          if (f.id === folderId) {
-            return {
-              ...f,
-              name: folderName.trim(),
-              description: folderDescription.trim()
-            };
-          }
-          return f;
-        })
-      }));
-
-      setAppState({
-        ...appState,
-        archiveCategories: updatedCategories
+      const result = await updateFolder(folderId, {
+        name: folderName.trim(),
+        description: folderDescription.trim() || null
       });
 
-      await saveData();
-      handleClose();
+      if (result.success) {
+        handleClose();
+      } else {
+        setError(result.error || 'حدث خطأ أثناء تعديل المجلد');
+      }
     } catch (err) {
       console.error('Error editing folder:', err);
       setError('حدث خطأ أثناء تعديل المجلد');

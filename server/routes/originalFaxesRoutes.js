@@ -24,18 +24,33 @@ const storage = multer.diskStorage({
   },
   filename: (req, file, cb) => {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, uniqueSuffix + '.pdf');
+    // Keep original extension
+    const ext = path.extname(file.originalname);
+    cb(null, uniqueSuffix + ext);
   }
 });
 
 const upload = multer({
   storage,
   fileFilter: (req, file, cb) => {
-    if (file.mimetype === 'application/pdf') {
+    const allowedTypes = [
+      'application/pdf',
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'image/gif',
+      'image/bmp',
+      'image/webp'
+    ];
+    
+    if (allowedTypes.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Only PDF files are allowed'));
+      cb(new Error('Only PDF and image files are allowed'));
     }
+  },
+  limits: {
+    fileSize: 50 * 1024 * 1024 // 50MB max per file
   }
 });
 
@@ -76,6 +91,52 @@ export function createOriginalFaxesRoutes(originalFaxesController) {
         res.status(500).json(result);
       }
     } catch (error) {
+      res.status(500).json({ success: false, error: error.message });
+    }
+  });
+
+  /**
+   * POST /api/original-faxes/upload-multiple - Upload multiple files (PDFs + images) and merge
+   */
+  router.post('/upload-multiple', upload.array('files', 50), async (req, res) => {
+    try {
+      if (!req.files || req.files.length === 0) {
+        return res.status(400).json({ success: false, error: 'No files provided' });
+      }
+
+      console.log('[OriginalFaxesRoutes] Received', req.files.length, 'files');
+
+      // Prepare files array with metadata
+      const files = req.files.map(file => ({
+        path: file.path,
+        name: file.originalname,
+        mimetype: file.mimetype
+      }));
+
+      const options = {
+        name: req.body.name || `فاكس_${new Date().toLocaleDateString('ar-EG')}`,
+        uploaded_at: req.body.uploaded_at || new Date().toISOString(),
+        folder_id: req.body.folder_id ? parseInt(req.body.folder_id) : null
+      };
+
+      const result = await originalFaxesController.uploadMultipleFiles(files, options);
+      
+      // Clean up all temp files (uploadMultipleFiles cleans its own temps, but we clean the originals)
+      for (const file of req.files) {
+        try {
+          fs.unlinkSync(file.path);
+        } catch (e) {
+          console.warn('Failed to delete temp file:', e);
+        }
+      }
+
+      if (result.success) {
+        res.json(result);
+      } else {
+        res.status(500).json(result);
+      }
+    } catch (error) {
+      console.error('[OriginalFaxesRoutes] Error:', error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -275,6 +336,35 @@ export function createOriginalFaxesRoutes(originalFaxesController) {
       res.json(result);
     } else {
       res.status(500).json(result);
+    }
+  });
+
+  /**
+   * GET /api/original-faxes/:id/page-images - Get page images
+   * Query params: pages (comma-separated page numbers)
+   */
+  router.get('/:id/page-images', async (req, res) => {
+    try {
+      const faxId = parseInt(req.params.id);
+      const pagesParam = req.query.pages;
+      
+      let pageNumbers = [];
+      if (pagesParam) {
+        pageNumbers = pagesParam.split(',').map(p => parseInt(p)).filter(p => !isNaN(p));
+      }
+      
+      console.log('[OriginalFaxesRoutes] Getting page images for fax:', faxId, 'pages:', pageNumbers);
+      
+      const result = await originalFaxesController.getPageImages(faxId, pageNumbers);
+      
+      if (result.success) {
+        res.json(result);
+      } else {
+        res.status(500).json(result);
+      }
+    } catch (error) {
+      console.error('[OriginalFaxesRoutes] Error getting page images:', error);
+      res.status(500).json({ success: false, error: error.message });
     }
   });
 

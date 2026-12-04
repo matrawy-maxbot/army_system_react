@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ModalPortal from '../common/ModalPortal';
-import { dataAPI } from '../../services/electronAPI';
 import { useModalZIndex } from '../../context/ModalStackContext';
+import filteredFaxesAPI from '../../services/filteredFaxesAPI';
 
 const AddReminderModal = ({ onClose, onSave, showFaxLink = false }) => {
     const today = new Date();
@@ -10,13 +10,13 @@ const AddReminderModal = ({ onClose, onSave, showFaxLink = false }) => {
     const [formData, setFormData] = useState({
         title: '',
         description: '',
-        startDate: todayStr,
-        endDate: '',
-        linkedFaxId: null,
+        reminderDate: todayStr,
+        linkedFilteredFaxId: null,
+        linkedOriginalFaxId: null,
         attachments: []
     });
 
-    const [faxes, setFaxes] = useState([]);
+    const [filteredFaxes, setFilteredFaxes] = useState([]);
     const [showFaxSelector, setShowFaxSelector] = useState(false);
     const [faxSearch, setFaxSearch] = useState('');
     
@@ -46,9 +46,10 @@ const AddReminderModal = ({ onClose, onSave, showFaxLink = false }) => {
 
     const loadFaxes = async () => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data && result.data.filteredFaxes) {
-                setFaxes(result.data.filteredFaxes);
+            // تحميل الفاكسات المفلترة فقط
+            const filteredResult = await filteredFaxesAPI.getAll();
+            if (filteredResult.success && filteredResult.data) {
+                setFilteredFaxes(filteredResult.data);
             }
         } catch (error) {
             console.error('Error loading faxes:', error);
@@ -109,7 +110,8 @@ const AddReminderModal = ({ onClose, onSave, showFaxLink = false }) => {
     const handleSelectFax = (faxId) => {
         setFormData(prev => ({
             ...prev,
-            linkedFaxId: faxId
+            linkedFilteredFaxId: faxId,
+            linkedOriginalFaxId: null
         }));
         setShowFaxSelector(false);
     };
@@ -117,22 +119,25 @@ const AddReminderModal = ({ onClose, onSave, showFaxLink = false }) => {
     const handleUnlinkFax = () => {
         setFormData(prev => ({
             ...prev,
-            linkedFaxId: null
+            linkedFilteredFaxId: null,
+            linkedOriginalFaxId: null
         }));
     };
 
     const getLinkedFax = () => {
-        if (!formData.linkedFaxId) return null;
-        return faxes.find(f => f.id === formData.linkedFaxId);
+        if (formData.linkedFilteredFaxId) {
+            return filteredFaxes.find(f => f.id === formData.linkedFilteredFaxId);
+        }
+        return null;
     };
 
     const getFilteredFaxes = () => {
-        if (!faxSearch.trim()) return faxes;
+        if (!faxSearch.trim()) return filteredFaxes;
         const search = faxSearch.toLowerCase();
-        return faxes.filter(fax => 
+        return filteredFaxes.filter(fax => 
             fax.name?.toLowerCase().includes(search) ||
             fax.sender?.toLowerCase().includes(search) ||
-            fax.faxNumber?.toString().includes(search) ||
+            fax.fax_number?.toString().includes(search) ||
             fax.note?.toLowerCase().includes(search)
         );
     };
@@ -141,17 +146,12 @@ const AddReminderModal = ({ onClose, onSave, showFaxLink = false }) => {
         e.preventDefault();
 
         if (!formData.title.trim()) {
-            alert('أدخل العنوان وتاريخ البداية والنهاية.');
+            alert('أدخل العنوان وموعد التذكير.');
             return;
         }
 
-        if (!formData.startDate || !formData.endDate) {
-            alert('أدخل العنوان وتاريخ البداية والنهاية.');
-            return;
-        }
-
-        if (formData.endDate < formData.startDate) {
-            alert('تاريخ النهاية يجب ألا يسبق تاريخ البداية.');
+        if (!formData.reminderDate) {
+            alert('أدخل العنوان وموعد التذكير.');
             return;
         }
 
@@ -197,23 +197,12 @@ const AddReminderModal = ({ onClose, onSave, showFaxLink = false }) => {
 
                                 {/* Schedule */}
                                 <div className="clean-schedule">
-                                    <div className="clean-date-field">
-                                        <label>من تاريخ</label>
+                                    <div className="clean-date-field clean-date-field-single">
+                                        <label>موعد التذكير</label>
                                         <input
                                             type="date"
-                                            name="startDate"
-                                            value={formData.startDate}
-                                            onChange={handleChange}
-                                            required
-                                        />
-                                    </div>
-                                    <div className="clean-date-separator"></div>
-                                    <div className="clean-date-field">
-                                        <label>حتى تاريخ</label>
-                                        <input
-                                            type="date"
-                                            name="endDate"
-                                            value={formData.endDate}
+                                            name="reminderDate"
+                                            value={formData.reminderDate}
                                             onChange={handleChange}
                                             required
                                         />
@@ -229,7 +218,7 @@ const AddReminderModal = ({ onClose, onSave, showFaxLink = false }) => {
                                             <div>
                                                 {getLinkedFax() && (
                                                     <span className="clean-selected-value">
-                                                        فاكس #{getLinkedFax().faxNumber}
+                                                        فاكس مفلتر #{getLinkedFax().fax_number}
                                                     </span>
                                                 )}
                                                 <button
@@ -302,7 +291,7 @@ const AddReminderModal = ({ onClose, onSave, showFaxLink = false }) => {
                     >
                         <div className="modal-content modal-fax-selector-clean" onClick={(e) => e.stopPropagation()}>
                             <header className="clean-topbar">
-                                <h2>اختيار فاكس للربط</h2>
+                                <h2>اختيار فاكس مفلتر</h2>
                                 <button className="clean-close" onClick={() => setShowFaxSelector(false)} aria-label="إغلاق">
                                     ×
                                 </button>
@@ -317,7 +306,7 @@ const AddReminderModal = ({ onClose, onSave, showFaxLink = false }) => {
                                 />
                                 <div className="clean-fax-list">
                                     {getFilteredFaxes().length === 0 ? (
-                                        <div className="clean-empty-state">لا توجد فاكسات</div>
+                                        <div className="clean-empty-state">لا توجد فاكسات مفلترة</div>
                                     ) : (
                                         getFilteredFaxes().map(fax => (
                                             <button
@@ -326,8 +315,8 @@ const AddReminderModal = ({ onClose, onSave, showFaxLink = false }) => {
                                                 className="clean-fax-item"
                                                 onClick={() => handleSelectFax(fax.id)}
                                             >
-                                                <span className="fax-number">#{fax.faxNumber}</span>
-                                                <span className="fax-name">{fax.name}</span>
+                                                <span className="fax-number">#{fax.fax_number}</span>
+                                                <span className="fax-name">{fax.name || 'بدون عنوان'}</span>
                                             </button>
                                         ))
                                     )}

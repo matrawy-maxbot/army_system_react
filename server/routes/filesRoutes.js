@@ -229,6 +229,19 @@ export function createFilesRoutes(filesController) {
   });
 
   /**
+   * GET /api/files/cloned/all - Get all cloned files
+   */
+  router.get('/cloned/all', async (req, res) => {
+    const result = await filesController.getClonedFiles();
+    
+    if (result.success) {
+      res.json(result);
+    } else {
+      res.status(500).json(result);
+    }
+  });
+
+  /**
    * GET /api/files/:id/dependencies - Check dependencies
    */
   router.get('/:id/dependencies', async (req, res) => {
@@ -239,6 +252,72 @@ export function createFilesRoutes(filesController) {
       res.json(result);
     } else {
       res.status(500).json(result);
+    }
+  });
+
+  /**
+   * GET /api/files/:id/open - Open file (dev mode)
+   */
+  router.get('/:id/open', async (req, res) => {
+    try {
+      const fileId = parseInt(req.params.id);
+      const result = await filesController.getFile(fileId);
+      
+      if (!result.success || !result.data) {
+        return res.status(404).json({ success: false, error: 'File not found in database' });
+      }
+
+      // Use stored_path from result.data instead of result.file
+      const filePath = result.data.stored_path;
+      
+      // Check if file path exists
+      if (!filePath) {
+        return res.status(404).json({ 
+          success: false, 
+          error: 'File path not set. Please upload the file first.',
+          details: 'This file exists in the database but has no physical file associated with it.'
+        });
+      }
+
+      // Check if file exists on disk
+      if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ 
+          success: false, 
+          error: 'File not found on disk',
+          path: filePath,
+          details: 'The file path exists in the database but the physical file is missing. It may have been moved or deleted.'
+        });
+      }
+
+      // Set proper content type based on file extension
+      const ext = path.extname(filePath).toLowerCase();
+      const contentTypes = {
+        '.pdf': 'application/pdf',
+        '.doc': 'application/msword',
+        '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        '.xls': 'application/vnd.ms-excel',
+        '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        '.ppt': 'application/vnd.ms-powerpoint',
+        '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.gif': 'image/gif',
+        '.txt': 'text/plain',
+        '.csv': 'text/csv'
+      };
+
+      const contentType = contentTypes[ext] || 'application/octet-stream';
+      
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', `inline; filename="${path.basename(filePath)}"`);
+      
+      const fileStream = fs.createReadStream(filePath);
+      fileStream.pipe(res);
+      
+    } catch (error) {
+      console.error('Error opening file:', error);
+      res.status(500).json({ success: false, error: error.message });
     }
   });
 

@@ -1,144 +1,191 @@
 /**
  * FolderViewModal Component
  * نافذة عرض محتويات المجلد - Enterprise Minimal Design
+ * Updated to use ArchiveContext and Files APIs
  */
 
-import { useState } from 'react';
-import { useAppState } from '../../context/AppStateContext';
-import { electronAPI } from '../../services';
+import { useState, useEffect, useCallback } from 'react';
+import { useArchive } from '../../context/ArchiveContext';
 import AddToListsModal from '../common/AddToListsModal';
 import FileDetailModal from './FileDetailModal';
 import './FolderViewModal.css';
 
 const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }) => {
-  const { appState, setAppState, saveData } = useAppState();
+  const { 
+    getFolderById, 
+    getCategoryById,
+    getFilesInFolder,
+    uploadFileToFolder,
+    moveFileToFolder,
+    deleteFile,
+    toggleFilePin,
+    updateFolder,
+    categories
+  } = useArchive();
+
   const [loading, setLoading] = useState(false);
+  const [files, setFiles] = useState([]);
   const [selectedFiles, setSelectedFiles] = useState(new Set());
   const [showDeleteFileModal, setShowDeleteFileModal] = useState(false);
+  const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
   const [fileToDelete, setFileToDelete] = useState(null);
   const [showAddToListsModal, setShowAddToListsModal] = useState(false);
   const [showMoveFilesModal, setShowMoveFilesModal] = useState(false);
   const [showFileDetailModal, setShowFileDetailModal] = useState(false);
   const [selectedFileForDetail, setSelectedFileForDetail] = useState(null);
+  const [uploading, setUploading] = useState(false);
 
-  // العثور على المجلد
-  const findFolder = () => {
-    if (!appState.archiveCategories) return null;
-    
-    for (const category of appState.archiveCategories) {
-      const folder = category.folders?.find(f => f.id === folderId);
-      if (folder) {
-        return { folder, category };
+  // Get folder and category data
+  const folder = getFolderById(folderId);
+  const category = folder ? getCategoryById(folder.category_id) : null;
+
+  // Load files when modal opens or folderId changes
+  const loadFiles = useCallback(async () => {
+    if (!folderId) return;
+
+    try {
+      setLoading(true);
+      const result = await getFilesInFolder(folderId);
+      
+      if (result.success) {
+        setFiles(result.data || []);
+      } else {
+        console.error('Failed to load files:', result.error);
       }
+    } catch (err) {
+      console.error('Error loading files:', err);
+    } finally {
+      setLoading(false);
     }
-    return null;
-  };
+  }, [folderId, getFilesInFolder]);
 
-  const result = findFolder();
-  const folder = result?.folder;
-  const category = result?.category;
+  useEffect(() => {
+    if (isOpen && folderId) {
+      loadFiles();
+      // إلغاء التحديد عند فتح المودال
+      setSelectedFiles(new Set());
+    }
+    
+    // إلغاء التحديد عند إغلاق المودال
+    return () => {
+      setSelectedFiles(new Set());
+    };
+  }, [isOpen, folderId, loadFiles]);
 
-  const handleAddFiles = async () => {
+  const handleAddFiles = async (e) => {
     if (!folder) return;
 
-    const result = await electronAPI.selectMultipleFiles({
-      filters: [
-        { name: 'All Files', extensions: ['*'] }
-      ]
-    });
-
-    if (!result.success || result.canceled || !result.files?.length) {
+    const selectedFiles = e?.target?.files;
+    
+    // If called from button click (no event), create file input
+    if (!selectedFiles) {
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.multiple = true;
+      fileInput.onchange = handleAddFiles;
+      fileInput.click();
       return;
     }
 
-    setLoading(true);
+    // Check if files were selected
+    if (!selectedFiles || selectedFiles.length === 0) return;
+
+    setUploading(true);
 
     try {
-      const newFiles = [];
+      const isElectron = window.api?.files;
+      let successCount = 0;
+      let failCount = 0;
 
-      for (const fileInfo of result.files) {
-        const copyResult = await electronAPI.copyFileToAssets(
-          fileInfo.filePath,
-          folder.categoryId,
-          Date.now()
+      if (isElectron) {
+        // In Electron mode, we need file paths not File objects
+        // Show message that this needs to be done through dialog
+        alert(
+          'في وضع Electron، استخدم زر "إضافة ملفات" لفتح نافذة اختيار الملفات.\n\n' +
+          'أو استخدم npm run server للاختبار في وضع التطوير.'
         );
+        setUploading(false);
+        return;
+      } else {
+        // In HTTP dev mode, upload each file
+        for (let i = 0; i < selectedFiles.length; i++) {
+          const file = selectedFiles[i];
+          
+          console.log('Uploading file:', file.name, 'to folder:', folderId);
+          
+          const formData = new FormData();
+          formData.append('file', file);
+          formData.append('name', file.name.split('.')[0]); // Name without extension
+          formData.append('folder_id', folderId);
 
-        if (copyResult.success) {
-          newFiles.push({
-            id: Date.now() + Math.random(),
-            name: copyResult.fileName,
-            originalFileName: fileInfo.fileName || copyResult.fileName,
-            size: fileInfo.fileSize || copyResult.size || 0,
-            addedAt: new Date().toISOString(),
-            path: copyResult.fileName
-          });
+          try {
+            const result = await uploadFileToFolder(folderId, formData);
+            
+            console.log('Upload result for', file.name, ':', result);
+
+            if (result && result.success) {
+              successCount++;
+            } else {
+              failCount++;
+              console.error('Failed to upload:', file.name, result?.error || 'Unknown error', result);
+            }
+          } catch (error) {
+            failCount++;
+            console.error('Exception uploading:', file.name, error);
+          }
+        }
+
+        // Show result
+        if (successCount > 0) {
+          await loadFiles();
+          
+          if (failCount > 0) {
+            alert(`تم رفع ${successCount} ملف بنجاح، وفشل ${failCount} ملف`);
+          } else {
+            // Success - files uploaded
+          }
+        } else if (failCount > 0) {
+          alert('فشل رفع جميع الملفات. تحقق من Console للتفاصيل.');
         }
       }
-
-      if (newFiles.length > 0) {
-        const updatedCategories = appState.archiveCategories.map(cat => {
-          if (cat.id === folder.categoryId) {
-            return {
-              ...cat,
-              folders: cat.folders.map(f => {
-                if (f.id === folderId) {
-                  return {
-                    ...f,
-                    files: [...(f.files || []), ...newFiles]
-                  };
-                }
-                return f;
-              })
-            };
-          }
-          return cat;
-        });
-
-        setAppState({
-          ...appState,
-          archiveCategories: updatedCategories
-        });
-
-        await saveData();
-      }
     } catch (err) {
-      console.error('Error adding files:', err);
-      alert('حدث خطأ أثناء إضافة الملفات');
+      console.error('Error uploading files:', err);
+      alert('حدث خطأ أثناء رفع الملفات');
     } finally {
-      setLoading(false);
+      setUploading(false);
+      // Reset input
+      if (e?.target) {
+        e.target.value = '';
+      }
     }
   };
 
   const handlePinFolder = async () => {
     if (!folder) return;
 
-    const updatedCategories = appState.archiveCategories.map(cat => {
-      if (cat.id === folder.categoryId) {
-        return {
-          ...cat,
-          folders: cat.folders.map(f => 
-            f.id === folderId ? { ...f, isPinned: !f.isPinned } : f
-          )
-        };
+    try {
+      const result = await updateFolder(folderId, {
+        is_pinned: folder.is_pinned ? 0 : 1
+      });
+
+      if (result.success) {
+        // إطلاق حدث لتحديث Sidebar
+        window.dispatchEvent(new CustomEvent('pinnedItemsChanged'));
+      } else {
+        alert('فشل في تحديث حالة التثبيت: ' + result.error);
       }
-      return cat;
-    });
-
-    setAppState({
-      ...appState,
-      archiveCategories: updatedCategories
-    });
-
-    await saveData();
+    } catch (err) {
+      console.error('Error toggling folder pin:', err);
+      alert('حدث خطأ أثناء تحديث حالة التثبيت');
+    }
   };
 
   const handleOpenFile = async (file) => {
-    // فتح مودال تفاصيل الملف بدلاً من فتح الملف مباشرة
     setSelectedFileForDetail({
       ...file,
-      categoryId: folder.categoryId,
+      categoryId: folder.category_id,
       folderId: folder.id,
-      categoryName: category.name,
+      categoryName: category?.name,
       folderName: folder.name
     });
     setShowFileDetailModal(true);
@@ -148,25 +195,12 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
     setShowAddToListsModal(true);
   };
 
-  const handleOpenFolderPath = async () => {
-    try {
-      if (folder.path) {
-        await electronAPI.showItemInFolder(folder.path);
-      } else {
-        alert('مسار المجلد غير متوفر');
-      }
-    } catch (err) {
-      console.error('Error opening folder path:', err);
-      alert('فشل في فتح مسار المجلد');
-    }
-  };
-
   const handleToggleFileFavorite = (file) => {
     setSelectedFileForDetail({
       ...file,
-      categoryId: folder.categoryId,
+      categoryId: folder.category_id,
       folderId: folder.id,
-      categoryName: category.name,
+      categoryName: category?.name,
       folderName: folder.name
     });
     setShowAddToListsModal(true);
@@ -180,39 +214,24 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
   const handleConfirmMoveFiles = async (targetFolderId) => {
     if (!folder || selectedFiles.size === 0) return;
 
-    const filesToMove = files.filter(f => selectedFiles.has(f.id));
+    try {
+      setLoading(true);
+      
+      // Move each selected file
+      for (const fileId of selectedFiles) {
+        await moveFileToFolder(fileId, targetFolderId);
+      }
 
-    const updatedCategories = appState.archiveCategories.map(cat => {
-      return {
-        ...cat,
-        folders: cat.folders.map(f => {
-          // إزالة الملفات من المجلد الحالي
-          if (f.id === folderId) {
-            return {
-              ...f,
-              files: f.files.filter(file => !selectedFiles.has(file.id))
-            };
-          }
-          // إضافة الملفات إلى المجلد المستهدف
-          if (f.id === targetFolderId) {
-            return {
-              ...f,
-              files: [...(f.files || []), ...filesToMove]
-            };
-          }
-          return f;
-        })
-      };
-    });
-
-    setAppState({
-      ...appState,
-      archiveCategories: updatedCategories
-    });
-
-    await saveData();
-    setSelectedFiles(new Set());
-    setShowMoveFilesModal(false);
+      // Reload files
+      await loadFiles();
+      setSelectedFiles(new Set());
+      setShowMoveFilesModal(false);
+    } catch (err) {
+      console.error('Error moving files:', err);
+      alert('حدث خطأ أثناء نقل الملفات');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleToggleFileSelection = (fileId) => {
@@ -232,35 +251,30 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
   const handleDeleteSelected = async () => {
     if (!folder || selectedFiles.size === 0) return;
 
-    if (!window.confirm(`هل تريد حذف ${selectedFiles.size} ملف؟`)) {
-      return;
-    }
+    setShowDeleteConfirmModal(true);
+  };
 
-    const updatedCategories = appState.archiveCategories.map(cat => {
-      if (cat.id === folder.categoryId) {
-        return {
-          ...cat,
-          folders: cat.folders.map(f => {
-            if (f.id === folderId) {
-              return {
-                ...f,
-                files: f.files.filter(file => !selectedFiles.has(file.id))
-              };
-            }
-            return f;
-          })
-        };
+  const confirmBulkDelete = async () => {
+    if (!folder || selectedFiles.size === 0) return;
+
+    try {
+      setLoading(true);
+
+      // Delete each selected file
+      for (const fileId of selectedFiles) {
+        await deleteFile(fileId);
       }
-      return cat;
-    });
 
-    setAppState({
-      ...appState,
-      archiveCategories: updatedCategories
-    });
-
-    await saveData();
-    setSelectedFiles(new Set());
+      // Reload files
+      await loadFiles();
+      setSelectedFiles(new Set());
+      setShowDeleteConfirmModal(false);
+    } catch (err) {
+      console.error('Error deleting files:', err);
+      alert('حدث خطأ أثناء حذف الملفات');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleDeleteFile = (file) => {
@@ -271,70 +285,52 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
   const confirmDeleteFile = async () => {
     if (!folder || !fileToDelete) return;
 
-    const updatedCategories = appState.archiveCategories.map(cat => {
-      if (cat.id === folder.categoryId) {
-        return {
-          ...cat,
-          folders: cat.folders.map(f => {
-            if (f.id === folderId) {
-              return {
-                ...f,
-                files: f.files.filter(file => file.id !== fileToDelete.id)
-              };
-            }
-            return f;
-          })
-        };
+    try {
+      setLoading(true);
+      const result = await deleteFile(fileToDelete.id);
+
+      if (result.success) {
+        // Reload files
+        await loadFiles();
+        setShowDeleteFileModal(false);
+        setFileToDelete(null);
+        
+        // Remove from selection if selected
+        if (selectedFiles.has(fileToDelete.id)) {
+          const newSelected = new Set(selectedFiles);
+          newSelected.delete(fileToDelete.id);
+          setSelectedFiles(newSelected);
+        }
+      } else {
+        alert('فشل في حذف الملف: ' + result.error);
       }
-      return cat;
-    });
-
-    setAppState({
-      ...appState,
-      archiveCategories: updatedCategories
-    });
-
-    await saveData();
-    setShowDeleteFileModal(false);
-    setFileToDelete(null);
-    
-    // إزالة الملف من التحديد إن كان محدداً
-    if (selectedFiles.has(fileToDelete.id)) {
-      const newSelected = new Set(selectedFiles);
-      newSelected.delete(fileToDelete.id);
-      setSelectedFiles(newSelected);
+    } catch (err) {
+      console.error('Error deleting file:', err);
+      alert('حدث خطأ أثناء حذف الملف');
+    } finally {
+      setLoading(false);
     }
   };
 
   const handlePinFile = async (file) => {
     if (!folder) return;
 
-    const updatedCategories = appState.archiveCategories.map(cat => {
-      if (cat.id === folder.categoryId) {
-        return {
-          ...cat,
-          folders: cat.folders.map(f => {
-            if (f.id === folderId) {
-              return {
-                ...f,
-                files: f.files.map(fi => 
-                  fi.id === file.id ? { ...fi, isPinned: !fi.isPinned } : fi
-                )
-              };
-            }
-            return f;
-          })
-        };
+    try {
+      const result = await toggleFilePin(file.id);
+
+      if (result.success) {
+        // Reload files
+        await loadFiles();
+        
+        // إطلاق حدث لتحديث Sidebar
+        window.dispatchEvent(new CustomEvent('pinnedItemsChanged'));
+      } else {
+        alert('فشل في تحديث حالة التثبيت: ' + result.error);
       }
-      return cat;
-    });
-
-    setAppState({
-      ...appState,
-      archiveCategories: updatedCategories
-    });
-
-    await saveData();
+    } catch (err) {
+      console.error('Error toggling file pin:', err);
+      alert('حدث خطأ أثناء تحديث حالة التثبيت');
+    }
   };
 
   const formatFileSize = (bytes) => {
@@ -353,7 +349,6 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
 
   if (!isOpen || !folder || !category) return null;
 
-  const files = folder.files || [];
   const fileCount = files.length;
 
   return (
@@ -366,16 +361,6 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
       >
         <header className="fvm-header">
           <div className="fvm-head-left">
-            <button 
-              className="fvm-head-btn fvm-head-path-btn"
-              aria-label="فتح مسار المجلد"
-              title="فتح مسار المجلد"
-              onClick={handleOpenFolderPath}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-              </svg>
-            </button>
             <button 
               className="fvm-head-btn fvm-head-favorite-btn"
               aria-label="إضافة المجلد إلى قائمة"
@@ -444,12 +429,13 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <button 
-                  className={`fvm-small-btn ${folder.isPinned ? 'pinned-folder' : ''}`}
+                  className={`fvm-small-btn ${folder.is_pinned ? 'pinned-folder' : ''}`}
                   title="تثبيت المجلد في الشريط الجانبي"
                   onClick={handlePinFolder}
+                  disabled={uploading}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: '14px', height: '14px' }}>
-                    {folder.isPinned ? (
+                    {folder.is_pinned ? (
                       <>
                         <path d="M3 3l18 18" />
                         <path d="M15 4.5l-3.249 3.249m-2.57 1.433l-2.181 .818l-1.5 1.5l7 7l1.5 -1.5l.82 -2.186m1.43 -2.563l3.25 -3.251" />
@@ -464,22 +450,22 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
                       </>
                     )}
                   </svg>
-                  {folder.isPinned ? 'إزالة التثبيت' : 'تثبيت في الشريط الجانبي'}
+                  {folder.is_pinned ? 'إزالة التثبيت' : 'تثبيت في الشريط الجانبي'}
                 </button>
                 <label 
-                  className="fvm-primary" 
-                  style={{ cursor: 'pointer' }}
+                  className={`fvm-primary ${uploading ? 'disabled' : ''}`}
+                  style={{ cursor: uploading ? 'not-allowed' : 'pointer', opacity: uploading ? 0.6 : 1 }}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                     <path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>
                   </svg>
-                  إضافة ملفات
+                  {uploading ? 'جاري الرفع...' : 'إضافة ملفات'}
                   <input 
                     type="file" 
                     multiple 
                     hidden 
                     onChange={handleAddFiles}
-                    disabled={loading}
+                    disabled={uploading || loading}
                   />
                 </label>
               </div>
@@ -492,7 +478,6 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
               <button 
                 className="fvm-small-btn" 
                 onClick={() => {
-                  // فتح مودال المفضلة للملف الأول (كمثال)
                   const firstFileId = Array.from(selectedFiles)[0];
                   const firstFile = files.find(f => f.id === firstFileId);
                   if (firstFile) {
@@ -523,7 +508,9 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
             </div>
 
             <div className="fvm-file-list">
-              {fileCount === 0 ? (
+              {loading ? (
+                <div className="fvm-empty">جاري التحميل...</div>
+              ) : fileCount === 0 ? (
                 <div className="fvm-empty">
                   لا توجد ملفات في هذا المجلد — أضف ملفات للبدء
                 </div>
@@ -537,12 +524,12 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
                     <input 
                       className="fvm-check" 
                       type="checkbox" 
-                      aria-label={`تحديد الملف ${file.originalFileName || file.name}`}
+                      aria-label={`تحديد الملف ${file.name}`}
                       checked={selectedFiles.has(file.id)}
                       onChange={() => handleToggleFileSelection(file.id)}
                     />
                     <div className="fvm-file-type">
-                      {getFileExtension(file.originalFileName || file.name)}
+                      {getFileExtension(file.name)}
                     </div>
                     <div 
                       style={{ minWidth: 0, cursor: 'pointer' }}
@@ -550,16 +537,16 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
                     >
                       <div 
                         className="fvm-file-name" 
-                        title={file.originalFileName || file.name}
+                        title={file.name}
                       >
-                        {file.originalFileName || file.name}
+                        {file.name}
                       </div>
                       <div className="fvm-file-sub">
-                        ملف {getFileExtension(file.originalFileName || file.name)}
+                        ملف {file.extension}
                       </div>
                     </div>
                     <div className="fvm-file-size">
-                      {formatFileSize(file.size)}
+                      {formatFileSize(file.size_bytes)}
                     </div>
                     <div className="fvm-file-actions">
                       <button 
@@ -576,13 +563,13 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
                         </svg>
                       </button>
                       <button 
-                        className={`fvm-pin-btn ${file.isPinned ? 'pinned' : ''}`}
-                        title={file.isPinned ? 'إلغاء التثبيت' : 'تثبيت'}
-                        aria-label={file.isPinned ? 'إلغاء تثبيت الملف' : 'تثبيت الملف'}
+                        className={`fvm-pin-btn ${file.is_pinned ? 'pinned' : ''}`}
+                        title={file.is_pinned ? 'إلغاء التثبيت' : 'تثبيت'}
+                        aria-label={file.is_pinned ? 'إلغاء تثبيت الملف' : 'تثبيت الملف'}
                         onClick={() => handlePinFile(file)}
                       >
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          {file.isPinned ? (
+                          {file.is_pinned ? (
                             <>
                               <path d="M3 3l18 18" />
                               <path d="M15 4.5l-3.249 3.249m-2.57 1.433l-2.181 .818l-1.5 1.5l7 7l1.5 -1.5l.82 -2.186m1.43 -2.563l3.25 -3.251" />
@@ -618,7 +605,7 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
 
         <footer className="fvm-footer">
           <span>{fileCount} ملف</span>
-          <span>يتم حفظ التغييرات تلقائيًا في هذا النموذج</span>
+          <span>يتم حفظ التغييرات تلقائيًا</span>
         </footer>
       </main>
 
@@ -639,13 +626,14 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
             <div className="fvm-dialog-content">
               <h2 className="fvm-dialog-title">حذف الملف؟</h2>
               <p className="fvm-dialog-message">
-                سيتم حذف الملف <strong>{fileToDelete.originalFileName || fileToDelete.name}</strong> بشكل نهائي. 
+                سيتم حذف الملف <strong>{fileToDelete.name}</strong> بشكل نهائي. 
                 هذا الإجراء لا يمكن التراجع عنه.
               </p>
               <div className="fvm-dialog-actions">
                 <button 
                   className="fvm-dialog-btn danger"
                   onClick={confirmDeleteFile}
+                  disabled={loading}
                 >
                   حذف الملف
                 </button>
@@ -656,6 +644,7 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
                     setShowDeleteFileModal(false);
                     setFileToDelete(null);
                   }}
+                  disabled={loading}
                 >
                   إلغاء
                 </button>
@@ -673,7 +662,7 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
           id: selectedFileForDetail?.id || folder.id,
           type: selectedFileForDetail ? 'file' : 'folder',
           title: selectedFileForDetail 
-            ? (selectedFileForDetail.originalFileName || selectedFileForDetail.name)
+            ? selectedFileForDetail.name
             : folder.name,
           categoryName: category.name,
           folderName: folder.name
@@ -699,24 +688,37 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
                 اختر المجلد الذي تريد نقل {selectedFiles.size} ملف إليه:
               </p>
               <div className="fvm-folder-select-list">
-                {appState.archiveCategories?.map(cat => (
-                  <div key={cat.id} className="fvm-folder-select-category">
-                    <div className="fvm-folder-select-category-name">{cat.name}</div>
-                    {cat.folders?.filter(f => f.id !== folderId).map(f => (
-                      <button
-                        key={f.id}
-                        className="fvm-folder-select-item"
-                        onClick={() => handleConfirmMoveFiles(f.id)}
-                      >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                        </svg>
-                        {f.name}
-                        <span className="fvm-folder-category-hint">{cat.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                ))}
+                {categories && categories.length > 0 ? (
+                  categories.map(cat => (
+                    <div key={cat.id} className="fvm-category-group">
+                      <div className="fvm-category-title">{cat.name}</div>
+                      {cat.folders && cat.folders.length > 0 ? (
+                        cat.folders
+                          .filter(f => f.id !== folderId) // استبعاد المجلد الحالي
+                          .map(targetFolder => (
+                            <button
+                              key={targetFolder.id}
+                              className="fvm-folder-select-btn"
+                              onClick={() => handleConfirmMoveFiles(targetFolder.id)}
+                              disabled={loading}
+                            >
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+                                <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H10l2 2h7.5A1.5 1.5 0 0 1 21 8.5v9 a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>
+                              </svg>
+                              {targetFolder.name}
+                              <span className="fvm-folder-file-count">
+                                ({targetFolder.file_count || 0} ملف)
+                              </span>
+                            </button>
+                          ))
+                      ) : (
+                        <div className="fvm-no-folders">لا توجد مجلدات في هذه الفئة</div>
+                      )}
+                    </div>
+                  ))
+                ) : (
+                  <div className="fvm-no-folders">لا توجد مجلدات متاحة</div>
+                )}
               </div>
               <div className="fvm-dialog-actions">
                 <button 
@@ -725,6 +727,50 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
                     e.stopPropagation();
                     setShowMoveFilesModal(false);
                   }}
+                  disabled={loading}
+                >
+                  إلغاء
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Delete Confirmation Modal */}
+      {showDeleteConfirmModal && (
+        <div 
+          className="fvm-dialog-backdrop" 
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowDeleteConfirmModal(false);
+          }}
+        >
+          <div 
+            className="fvm-dialog" 
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="fvm-dialog-content">
+              <h2 className="fvm-dialog-title">حذف الملفات؟</h2>
+              <p className="fvm-dialog-message">
+                سيتم حذف <strong>{selectedFiles.size}</strong> ملف بشكل نهائي. 
+                هذا الإجراء لا يمكن التراجع عنه.
+              </p>
+              <div className="fvm-dialog-actions">
+                <button 
+                  className="fvm-dialog-btn danger"
+                  onClick={confirmBulkDelete}
+                  disabled={loading}
+                >
+                  {loading ? 'جاري الحذف...' : 'حذف الملفات'}
+                </button>
+                <button 
+                  className="fvm-dialog-btn secondary"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowDeleteConfirmModal(false);
+                  }}
+                  disabled={loading}
                 >
                   إلغاء
                 </button>
@@ -743,11 +789,8 @@ const FolderViewModal = ({ isOpen, onClose, folderId, onEdit, onMove, onDelete }
             setSelectedFileForDetail(null);
           }}
           onUpdate={async () => {
-            // تحديث البيانات بعد تغيير في مودال التفاصيل
-            const result = findFolder();
-            if (result) {
-              // يتم التحديث تلقائيًا من خلال AppState
-            }
+            // Reload files after update
+            await loadFiles();
           }}
         />
       )}

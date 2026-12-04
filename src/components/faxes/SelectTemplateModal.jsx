@@ -11,21 +11,19 @@
  * - Improved visual hierarchy and spacing
  */
 
-import React, { useState } from 'react';
-import { useAppState } from '../../context/AppStateContext';
+import React, { useState, useEffect } from 'react';
+import { useTemplates } from '../../context/TemplatesContext';
 import Modal from '../common/Modal';
 import TemplateDetailModal from '../templates/TemplateDetailModal';
 import './SelectModals.css';
 
 const SelectTemplateModal = ({ isOpen, onClose, onSelect, fax }) => {
-    const { appState } = useAppState();
+    const { templates } = useTemplates();
+    
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedTemplate, setSelectedTemplate] = useState(null);
     const [viewingTemplate, setViewingTemplate] = useState(null);
     const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-
-    // الحصول على القوالب من النظام
-    const templates = appState.templates || [];
 
     // تصفية القوالب حسب البحث
     const filteredTemplates = templates.filter(template =>
@@ -34,10 +32,8 @@ const SelectTemplateModal = ({ isOpen, onClose, onSelect, fax }) => {
 
     const handleTemplateSelect = (template) => {
         setSelectedTemplate(template);
-        // تأخير صغير قبل إغلاق المودال للسماح برؤية التحديد
-        setTimeout(() => {
-            onSelect(template);
-        }, 200);
+        // استدعاء onSelect الذي سيتعامل مع الإنشاء في المكون الأب
+        onSelect(template);
     };
 
     const handlePreviewClick = (e, template) => {
@@ -49,10 +45,8 @@ const SelectTemplateModal = ({ isOpen, onClose, onSelect, fax }) => {
     const handleSelectFromDetail = (template) => {
         setIsDetailModalOpen(false);
         setSelectedTemplate(template);
-        // تأخير صغير قبل إغلاق المودال للسماح برؤية التحديد
-        setTimeout(() => {
-            onSelect(template);
-        }, 200);
+        // استدعاء onSelect الذي سيتعامل مع الإنشاء في المكون الأب
+        onSelect(template);
     };
 
     const handleCloseDetailModal = () => {
@@ -61,7 +55,8 @@ const SelectTemplateModal = ({ isOpen, onClose, onSelect, fax }) => {
     };
 
     const handleCreateBlank = () => {
-        onSelect(null); // null يعني مستند فارغ
+        // استدعاء onSelect مع null للدلالة على مستند فارغ
+        onSelect(null);
     };
 
     return (
@@ -80,7 +75,7 @@ const SelectTemplateModal = ({ isOpen, onClose, onSelect, fax }) => {
                             <svg viewBox="0 0 24 24" fill="currentColor">
                                 <path d="M9 3a1 1 0 0 1 .608 .206l.1 .087l2.706 2.707h6.586a3 3 0 0 1 2.995 2.824l.005 .176v8a3 3 0 0 1 -2.824 2.995l-.176 .005h-14a3 3 0 0 1 -2.995 -2.824l-.005 -.176v-11a3 3 0 0 1 2.824 -2.995l.176 -.005h4z"/>
                             </svg>
-                            <span>فاكس #{fax.faxNumber}</span>
+                            <span>فاكس #{fax.fax_number || fax.faxNumber}</span>
                         </div>
                     )}
 
@@ -124,7 +119,7 @@ const SelectTemplateModal = ({ isOpen, onClose, onSelect, fax }) => {
                 <div className="modal-scrollable-content">
                     {/* بطاقة المستند الفارغ - Prominent Action */}
                     <div 
-                        className="blank-document-card" 
+                        className="blank-document-card"
                         onClick={handleCreateBlank}
                         role="button"
                         tabIndex={0}

@@ -329,6 +329,9 @@
 /* File List */
 .fvm-file-list {
   border-top: 1px solid var(--fvm-line);
+  max-height: 306px;
+  overflow: hidden;
+  overflow-y: auto;
 }
 
 .fvm-file-row {
@@ -789,4 +792,84 @@
   margin-right: auto;
   font-size: 11px;
   color: var(--fvm-muted);
+}
+
+/* Move files modal styles */
+.fvm-move-dialog {
+  max-width: 600px !important;
+  max-height: 600px;
+}
+
+.fvm-folder-select-list {
+  max-height: 400px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 16px;
+}
+
+.fvm-category-group {
+  margin-bottom: 16px;
+}
+
+.fvm-category-group:last-child {
+  margin-bottom: 0;
+}
+
+.fvm-category-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #64748b;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-radius: 6px;
+  margin-bottom: 6px;
+}
+
+.fvm-folder-select-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: white;
+  color: #334155;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.15s;
+  margin-bottom: 4px;
+  text-align: right;
+}
+
+.fvm-folder-select-btn:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: var(--primary, #3478f6);
+  color: var(--primary, #3478f6);
+}
+
+.fvm-folder-select-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.fvm-folder-select-btn svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.fvm-folder-file-count {
+  margin-right: auto;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.fvm-no-folders {
+  padding: 16px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 13px;
 }

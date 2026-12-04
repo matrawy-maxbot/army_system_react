@@ -17,6 +17,23 @@ export default class FilteredFaxesController {
   }
 
   /**
+   * Get base storage path
+   */
+  getStoragePath() {
+    if (this.app && typeof this.app === 'function') {
+      // Electron: use userData
+      const storagePath = path.join(this.app('userData'), 'storage');
+      console.log('[FilteredFaxesController] Using Electron storage path:', storagePath);
+      return storagePath;
+    } else {
+      // Dev: use local directory
+      const storagePath = path.join(process.cwd(), 'storage');
+      console.log('[FilteredFaxesController] Using dev storage path:', storagePath);
+      return storagePath;
+    }
+  }
+
+  /**
    * Create a new filtered fax by extracting pages from original fax
    * @param {number} originalFaxId - Original fax ID
    * @param {string} name - Name for the filtered fax
@@ -26,9 +43,19 @@ export default class FilteredFaxesController {
    */
   async createFilteredFax(originalFaxId, name, pageNumbers, note = null) {
     try {
+      console.log('[FilteredFaxesController] Creating filtered fax:', {
+        originalFaxId,
+        name,
+        pageNumbers,
+        note
+      });
+
       // 1. Validate original fax exists
       const originalFax = this.originalFaxesRepo.getById(originalFaxId);
+      console.log('[FilteredFaxesController] Original fax:', originalFax);
+      
       if (!originalFax) {
+        console.error('[FilteredFaxesController] Original fax not found');
         return {
           success: false,
           error: 'Original fax not found'
@@ -37,7 +64,10 @@ export default class FilteredFaxesController {
 
       // 2. Get original fax file
       const originalFile = this.filesRepo.getById(originalFax.file_id);
+      console.log('[FilteredFaxesController] Original file:', originalFile);
+      
       if (!originalFile) {
+        console.error('[FilteredFaxesController] Original fax file not found');
         return {
           success: false,
           error: 'Original fax file not found'
@@ -46,7 +76,10 @@ export default class FilteredFaxesController {
 
       // 3. Validate file exists physically
       const fileValidation = await fileSystem.validateFile(originalFile.stored_path);
+      console.log('[FilteredFaxesController] File validation:', fileValidation);
+      
       if (!fileValidation.valid) {
+        console.error('[FilteredFaxesController] File validation failed:', fileValidation.error);
         return {
           success: false,
           error: `Original fax file error: ${fileValidation.error}`
@@ -55,7 +88,10 @@ export default class FilteredFaxesController {
 
       // 4. Get PDF page count
       const pageCountResult = await fileSystem.getPdfPageCount(originalFile.stored_path);
+      console.log('[FilteredFaxesController] Page count result:', pageCountResult);
+      
       if (!pageCountResult.success) {
+        console.error('[FilteredFaxesController] Failed to read PDF page count');
         return {
           success: false,
           error: 'Failed to read PDF page count'
@@ -63,9 +99,11 @@ export default class FilteredFaxesController {
       }
 
       const totalPages = pageCountResult.pageCount;
+      console.log('[FilteredFaxesController] Total pages:', totalPages);
 
       // 5. Validate page numbers
       if (!pageNumbers || pageNumbers.length === 0) {
+        console.error('[FilteredFaxesController] No page numbers provided');
         return {
           success: false,
           error: 'At least one page must be selected'
@@ -74,6 +112,7 @@ export default class FilteredFaxesController {
 
       const invalidPages = pageNumbers.filter(num => num < 1 || num > totalPages);
       if (invalidPages.length > 0) {
+        console.error('[FilteredFaxesController] Invalid page numbers:', invalidPages);
         return {
           success: false,
           error: `Invalid page numbers: ${invalidPages.join(', ')}. PDF has ${totalPages} pages.`
@@ -84,6 +123,7 @@ export default class FilteredFaxesController {
       for (const pageNum of pageNumbers) {
         const used = this.filteredFaxesRepo.checkIfPageUsed(originalFaxId, pageNum);
         if (used) {
+          console.error('[FilteredFaxesController] Page already used:', { pageNum, used });
           return {
             success: false,
             error: `Page ${pageNum} is already used in "${used.filtered_fax_name}"`,
@@ -95,37 +135,34 @@ export default class FilteredFaxesController {
         }
       }
 
-      // 7. Get storage path setting
-      const storageSetting = this.filesRepo.db.prepare(
-        'SELECT value FROM settings WHERE key = ?'
-      ).get('storage_path');
-
-      if (!storageSetting) {
-        return {
-          success: false,
-          error: 'Storage path not configured'
-        };
-      }
-
-      const storagePath = storageSetting.value;
+      // 7. Get storage path
+      const storagePath = this.getStoragePath();
+      console.log('[FilteredFaxesController] Storage path:', storagePath);
 
       // 8. Generate new file path
       const filePathInfo = fileSystem.generateStoredPath(
         path.join(storagePath, 'files'),
         `${name}.pdf`
       );
+      console.log('[FilteredFaxesController] File path info:', filePathInfo);
 
       // Ensure directory exists
       await fileSystem.ensureDirectory(filePathInfo.directory);
+      console.log('[FilteredFaxesController] Directory ensured:', filePathInfo.directory);
 
       // 9. Extract pages to new PDF
+      console.log('[FilteredFaxesController] Extracting pages from:', originalFile.stored_path);
+      console.log('[FilteredFaxesController] Extracting to:', filePathInfo.fullPath);
+      
       const extractResult = await fileSystem.extractPdfPages(
         originalFile.stored_path,
         pageNumbers,
         filePathInfo.fullPath
       );
+      console.log('[FilteredFaxesController] Extract result:', extractResult);
 
       if (!extractResult.success) {
+        console.error('[FilteredFaxesController] Failed to extract pages:', extractResult.error);
         return {
           success: false,
           error: `Failed to extract pages: ${extractResult.error || 'Unknown error'}`
@@ -135,6 +172,7 @@ export default class FilteredFaxesController {
       // 10. Get file size
       const fileStats = await fileSystem.validateFile(filePathInfo.fullPath);
       const fileSize = fileStats.stats.size;
+      console.log('[FilteredFaxesController] File size:', fileSize);
 
       // 11. Create file record in database
       const fileRecord = this.filesRepo.create({
@@ -147,6 +185,7 @@ export default class FilteredFaxesController {
         folder_id: null,
         source_file_id: originalFile.id
       });
+      console.log('[FilteredFaxesController] File record created:', fileRecord);
 
       // 12. Prepare pages data
       const pagesData = pageNumbers.map((pageNum, index) => ({
@@ -154,6 +193,7 @@ export default class FilteredFaxesController {
         pageOrder: index + 1,
         isPrimary: index === pageNumbers.length - 1 // Last page is primary by default
       }));
+      console.log('[FilteredFaxesController] Pages data:', pagesData);
 
       // 13. Create filtered fax record with pages (transaction)
       const filteredFax = this.filteredFaxesRepo.createTransaction(
@@ -163,9 +203,11 @@ export default class FilteredFaxesController {
         pagesData,
         note
       );
+      console.log('[FilteredFaxesController] Filtered fax created:', filteredFax);
 
       // 14. Get complete statistics
       const statistics = this.filteredFaxesRepo.getStatistics(filteredFax.id);
+      console.log('[FilteredFaxesController] Statistics:', statistics);
 
       return {
         success: true,
@@ -173,7 +215,7 @@ export default class FilteredFaxesController {
       };
 
     } catch (error) {
-      console.error('Error creating filtered fax:', error);
+      console.error('[FilteredFaxesController] Error creating filtered fax:', error);
       return {
         success: false,
         error: error.message
@@ -255,28 +297,43 @@ export default class FilteredFaxesController {
    */
   async updateFilteredFax(id, data) {
     try {
+      console.log('[FilteredFaxesController] updateFilteredFax() called');
+      console.log('[FilteredFaxesController] ID:', id);
+      console.log('[FilteredFaxesController] Data:', JSON.stringify(data, null, 2));
+      
       const fax = this.filteredFaxesRepo.getById(id);
+      console.log('[FilteredFaxesController] Found fax:', fax ? `Yes (name: ${fax.name})` : 'No');
+      
       if (!fax) {
+        console.error('[FilteredFaxesController] Fax not found!');
         return {
           success: false,
           error: 'Filtered fax not found'
         };
       }
 
+      console.log('[FilteredFaxesController] Calling repository update...');
       const updated = this.filteredFaxesRepo.update(id, data);
+      console.log('[FilteredFaxesController] Update result:', updated);
+      
       if (!updated) {
+        console.error('[FilteredFaxesController] Update returned false - no changes made');
         return {
           success: false,
           error: 'No changes made'
         };
       }
 
+      console.log('[FilteredFaxesController] Getting updated fax data...');
       const updatedFax = this.filteredFaxesRepo.getById(id);
+      console.log('[FilteredFaxesController] Updated fax:', updatedFax);
+      
       return {
         success: true,
         data: updatedFax
       };
     } catch (error) {
+      console.error('[FilteredFaxesController] Error:', error);
       return {
         success: false,
         error: error.message
@@ -285,49 +342,123 @@ export default class FilteredFaxesController {
   }
 
   /**
-   * Delete filtered fax (checks for reply first)
+   * Delete filtered fax (and its reply if exists via CASCADE)
    * @param {number} id - Filtered fax ID
    * @returns {Promise<Object>} Delete result
    */
   async deleteFilteredFax(id) {
     try {
+      console.log('\n' + '='.repeat(60));
+      console.log('🗑️  بدء عملية حذف الفاكس المفلتر');
+      console.log('='.repeat(60));
+      console.log(`📋 معرف الفاكس: ${id}`);
+      
       const fax = this.filteredFaxesRepo.getById(id);
       if (!fax) {
+        console.error('❌ الفاكس المفلتر غير موجود');
         return {
           success: false,
           error: 'Filtered fax not found'
         };
       }
 
-      // Check if has reply
+      console.log(`✅ تم العثور على الفاكس: "${fax.name}"`);
+      console.log(`📄 معرف الملف: ${fax.file_id}`);
+      console.log(`📁 مسار الملف: ${fax.stored_path}`);
+
+      // Check if has reply - for informational purposes and to delete reply's file
       const reply = this.filteredFaxesRepo.checkHasReply(id);
+      let replyFileId = null;
+      let replyFilePath = null;
+      
       if (reply) {
-        return {
-          success: false,
-          error: 'Cannot delete filtered fax that has a reply',
-          hasReply: true,
-          reply: {
-            id: reply.id,
-            name: reply.name,
-            status: reply.status
-          }
-        };
+        console.log('\n📬 تم العثور على رد مرتبط بالفاكس:');
+        console.log(`   معرف الرد: ${reply.id}`);
+        console.log(`   اسم الرد: "${reply.name}"`);
+        console.log(`   حالة الرد: ${reply.status}`);
+        console.log(`   📌 سيتم حذف الرد تلقائياً عبر CASCADE`);
+        
+        // Get reply's file info before it gets deleted by CASCADE
+        const replyFile = this.filesRepo.getById(reply.file_id);
+        if (replyFile) {
+          replyFileId = replyFile.id;
+          replyFilePath = replyFile.stored_path;
+          console.log(`   معرف ملف الرد: ${replyFileId}`);
+          console.log(`   مسار ملف الرد: ${replyFilePath}`);
+        }
+      } else {
+        console.log('\n📭 لا يوجد رد مرتبط بهذا الفاكس');
       }
 
-      // Delete physical file
-      await fileSystem.deleteFile(fax.stored_path);
+      const fileId = fax.file_id;
+      const filePath = fax.stored_path;
 
-      // Delete file record
-      this.filesRepo.delete(fax.file_id);
-
-      // Delete filtered fax record (pages cascade automatically)
+      // 1. Delete filtered fax record first (pages cascade automatically, reply cascades via ON DELETE CASCADE)
+      console.log('\n' + '-'.repeat(60));
+      console.log('المرحلة 1️⃣: حذف سجل الفاكس من قاعدة البيانات');
+      console.log('-'.repeat(60));
       this.filteredFaxesRepo.delete(id);
+      console.log('✅ تم حذف سجل الفاكس من قاعدة البيانات');
+      if (reply) {
+        console.log('✅ تم حذف سجل الرد تلقائياً (CASCADE)');
+      }
+      console.log('✅ تم حذف جميع صفحات الفاكس تلقائياً (CASCADE)');
 
-      return {
+      // 2. Delete filtered fax file record
+      console.log('\n' + '-'.repeat(60));
+      console.log('المرحلة 2️⃣: حذف سجل ملف الفاكس من جدول الملفات');
+      console.log('-'.repeat(60));
+      console.log(`🔄 حذف سجل الملف: ${fileId}`);
+      this.filesRepo.delete(fileId);
+      console.log('✅ تم حذف سجل ملف الفاكس');
+
+      // 3. Delete filtered fax physical file
+      console.log('\n' + '-'.repeat(60));
+      console.log('المرحلة 3️⃣: حذف الملف الفعلي للفاكس من القرص');
+      console.log('-'.repeat(60));
+      console.log(`🔄 حذف الملف: ${filePath}`);
+      await fileSystem.deleteFile(filePath);
+      console.log('✅ تم حذف الملف الفعلي للفاكس');
+
+      // 4. Delete reply's file record and physical file if reply existed
+      if (replyFileId && replyFilePath) {
+        console.log('\n' + '-'.repeat(60));
+        console.log('المرحلة 4️⃣: حذف ملفات الرد');
+        console.log('-'.repeat(60));
+        
+        console.log(`🔄 حذف سجل ملف الرد: ${replyFileId}`);
+        this.filesRepo.delete(replyFileId);
+        console.log('✅ تم حذف سجل ملف الرد');
+        
+        console.log(`🔄 حذف الملف الفعلي للرد: ${replyFilePath}`);
+        try {
+          await fileSystem.deleteFile(replyFilePath);
+          console.log('✅ تم حذف الملف الفعلي للرد');
+        } catch (fileError) {
+          console.warn('⚠️  فشل حذف الملف الفعلي للرد:', fileError.message);
+          console.warn('   (تم تجاهل الخطأ - السجلات محذوفة)');
+        }
+      }
+
+      const result = {
         success: true,
-        message: 'Filtered fax deleted successfully'
+        message: 'Filtered fax deleted successfully' + (reply ? ' (and its reply)' : '')
       };
+      
+      console.log('\n' + '='.repeat(60));
+      console.log('✅ اكتملت عملية الحذف بنجاح');
+      console.log('='.repeat(60));
+      console.log(`📊 النتيجة: تم حذف الفاكس${reply ? ' والرد المرتبط به' : ''}`);
+      console.log('='.repeat(60) + '\n');
+      
+      return result;
     } catch (error) {
+      console.error('\n' + '='.repeat(60));
+      console.error('❌ فشلت عملية حذف الفاكس');
+      console.error('='.repeat(60));
+      console.error('الخطأ:', error.message);
+      console.error('تفاصيل:', error.stack);
+      console.error('='.repeat(60) + '\n');
       return {
         success: false,
         error: error.message

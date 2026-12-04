@@ -438,3 +438,20 @@
     grid-column: 1 / -1;
   }
 }
+
+/* Pin button active state */
+.file-action-btn.pin-btn.active {
+  color: #f59e0b;
+  background: #fffbeb;
+}
+
+.file-action-btn.pin-btn.active:hover {
+  background: #fef3c7;
+  color: #d97706;
+}
+
+/* Disabled state for buttons */
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

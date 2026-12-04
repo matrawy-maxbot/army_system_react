@@ -136,6 +136,15 @@ const ReplyCard = ({ reply, isSelected, onSelect, onClick, onDelete }) => {
         });
     };
 
+    // Log للتأكد من البيانات المستلمة
+    console.log('🎴 ReplyCard render:', { 
+        id: reply.id, 
+        name: reply.name, 
+        status: reply.status,
+        statusColor: getStatusColor(),
+        statusText: getStatusText()
+    });
+
     return (
         <article
             className={`fax-reply-card fax-reply-card--${reply.status} ${isSelected ? 'selected' : ''}`}
@@ -153,6 +162,11 @@ const ReplyCard = ({ reply, isSelected, onSelect, onClick, onDelete }) => {
                     <path d="M17 21h-10a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z"/>
                 </svg>
                 <span>{reply.faxName}</span>
+            </div>
+
+            {/* Badge حالة الرد */}
+            <div className={`fax-reply-card__status-badge ${getStatusColor()}`}>
+                {getStatusText()}
             </div>
 
             <div className="fax-reply-card__preview-box">

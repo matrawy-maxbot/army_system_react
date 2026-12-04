@@ -15,7 +15,7 @@ export default class ListsController {
   /**
    * Valid item types
    */
-  _validItemTypes = ['file', 'original_fax', 'filtered_fax', 'reply'];
+  _validItemTypes = ['file', 'folder', 'original_fax', 'filtered_fax', 'reply'];
 
   /**
    * Validate item type
@@ -361,16 +361,9 @@ export default class ListsController {
         };
       }
 
-      // 4. Check if file exists
-      const file = this.filesRepo.getById(fileId);
-      if (!file) {
-        return {
-          success: false,
-          error: 'File not found'
-        };
-      }
-
-      // 5. Check if item already exists in list (UNIQUE constraint)
+      // 4. Check if item already exists in list (UNIQUE constraint)
+      // Note: We don't validate file existence here because file_id might
+      // reference records in original_faxes, filtered_faxes, or replies tables
       if (this.listsRepo.isItemInList(listId, itemType, fileId)) {
         return {
           success: false,
@@ -378,7 +371,7 @@ export default class ListsController {
         };
       }
 
-      // 6. Add item to list
+      // 5. Add item to list
       const item = this.listsRepo.addItem(listId, itemType, fileId);
 
       return {
@@ -560,16 +553,9 @@ export default class ListsController {
         };
       }
 
-      // 3. Check if file exists
-      const file = this.filesRepo.getById(fileId);
-      if (!file) {
-        return {
-          success: false,
-          error: 'File not found'
-        };
-      }
-
-      // 4. Get lists containing this item
+      // 3. Get lists containing this item (no need to validate file exists)
+      // The file_id might reference a files table record or be used as reference
+      // from original_faxes, filtered_faxes, or replies tables
       const lists = this.listsRepo.getItemLists(itemType, fileId);
 
       return {

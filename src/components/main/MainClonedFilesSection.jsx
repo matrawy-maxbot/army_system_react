@@ -10,92 +10,23 @@
  * - مودال معاينة للملفات
  */
 
-import React, { useState, useEffect } from 'react';
-import { useAppState } from '../../context/AppStateContext';
-import { electronAPI } from '../../services/electronAPI';
+import React, { useState } from 'react';
+import { useMainPage } from '../../context/MainPageContext';
+import filesAPI from '../../services/filesAPI';
 import FileDetailModal from '../archive/FileDetailModal';
 import ClonedFilePreviewModal from './ClonedFilePreviewModal';
 
 const MainClonedFilesSection = () => {
-    const { appState } = useAppState();
-    const [clonedFiles, setClonedFiles] = useState([]);
+    const { clonedFiles, loading } = useMainPage();
     const [selectedFile, setSelectedFile] = useState(null);
     const [showFileDetail, setShowFileDetail] = useState(false);
     const [showPreviewModal, setShowPreviewModal] = useState(false);
 
-    useEffect(() => {
-        loadClonedFiles();
-    }, [appState.archiveCategories, appState.templates, appState.faxReplies, appState.filteredFaxes]);
-
-    const loadClonedFiles = () => {
-        const files = [];
-
-        // استخراج جميع الملفات المستنسخة من الأرشيف
-        if (appState.archiveCategories) {
-            appState.archiveCategories.forEach(category => {
-                if (category.folders) {
-                    category.folders.forEach(folder => {
-                        if (folder.files) {
-                            folder.files.forEach(file => {
-                                // التحقق من أن الملف مستنسخ
-                                // إما عن طريق العلامة isCloned أو وجود "نسخة" في الاسم
-                                if (file.isCloned || (file.name && file.name.includes('نسخة'))) {
-                                    files.push({
-                                        ...file,
-                                        categoryId: category.id,
-                                        categoryName: category.name,
-                                        folderId: folder.id,
-                                        folderName: folder.name,
-                                        sourceType: 'archive', // ملف مستنسخ من الأرشيف
-                                        originalName: file.clonedFromName || file.name.replace(' - نسخة', ''),
-                                        displayDate: file.clonedAt || file.addedAt
-                                    });
-                                }
-                            });
-                        }
-                    });
-                }
-            });
-        }
-
-        // استخراج الردود المنشأة من القوالب
-        if (appState.faxReplies && appState.filteredFaxes) {
-            appState.faxReplies.forEach(reply => {
-                // التحقق من أن الرد منشأ من قالب
-                if (reply.isCreatedFromTemplate && reply.createdFromTemplateId) {
-                    // البحث عن معلومات الفاكس المرتبط
-                    const linkedFax = appState.filteredFaxes.find(f => f.id === reply.faxId);
-                    const faxIndex = appState.filteredFaxes.findIndex(f => f.id === reply.faxId);
-                    
-                    files.push({
-                        id: reply.id,
-                        name: reply.name,
-                        originalFileName: `${reply.name}.${reply.fileType}`,
-                        addedAt: reply.createdDate,
-                        sourceType: 'template', // ملف منشأ من قالب
-                        originalName: reply.createdFromTemplateName,
-                        folderName: linkedFax ? `فاكس ${faxIndex + 1}` : 'غير محدد',
-                        fileType: reply.fileType,
-                        status: reply.status,
-                        displayDate: reply.createdDate,
-                        isReply: true,
-                        faxId: reply.faxId
-                    });
-                }
-            });
-        }
-
-        // ترتيب الملفات حسب تاريخ الاستنساخ أو الإضافة (الأحدث أولاً) وأخذ آخر 10
-        const sortedFiles = files
-            .sort((a, b) => {
-                const dateA = new Date(a.displayDate);
-                const dateB = new Date(b.displayDate);
-                return dateB - dateA;
-            })
-            .slice(0, 10);
-
-        setClonedFiles(sortedFiles);
-    };
+    console.log('🎨 MainClonedFilesSection render:', {
+        loading,
+        clonedFilesCount: clonedFiles?.length,
+        clonedFiles
+    });
 
     const handleFileClick = (file) => {
         setSelectedFile(file);
@@ -111,10 +42,13 @@ const MainClonedFilesSection = () => {
 
     const handleOpenFile = async (file) => {
         try {
-            if (file.path) {
-                await electronAPI.openFile(file.path);
+            if (filesAPI.getCurrentMode() === 'ipc') {
+                const result = await filesAPI.openFile(file.id);
+                if (!result.success) {
+                    alert('فشل فتح الملف: ' + result.error);
+                }
             } else {
-                alert('مسار الملف غير متوفر');
+                alert('فتح الملفات متاح فقط في وضع Electron');
             }
         } catch (err) {
             console.error('Error opening file:', err);
@@ -157,28 +91,28 @@ const MainClonedFilesSection = () => {
     const formatDate = (dateString) => {
         if (!dateString) return '';
         const date = new Date(dateString);
-        const now = new Date();
-        const diffTime = Math.abs(now - date);
-        const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-        const diffHours = Math.floor(diffTime / (1000 * 60 * 60));
-        const diffMinutes = Math.floor(diffTime / (1000 * 60));
-
-        if (diffMinutes < 1) return 'الآن';
-        if (diffMinutes < 60) return `منذ ${diffMinutes} دقيقة`;
-        if (diffHours < 24) return `منذ ${diffHours} ساعة`;
-        if (diffDays === 0) return 'اليوم';
-        if (diffDays === 1) return 'أمس';
-        if (diffDays < 7) return `منذ ${diffDays} أيام`;
-        
         return date.toLocaleDateString('ar-EG', {
             day: 'numeric',
-            month: 'short'
+            month: 'short',
+            year: 'numeric'
         });
     };
 
-    const handleUpdate = () => {
-        loadClonedFiles();
-    };
+    if (loading) {
+        return (
+            <>
+                <div className="cloned-files-head">
+                    <div className="section-title">
+                        <h2>الملفات المستنسخة</h2>
+                        <span className="count">جاري التحميل...</span>
+                    </div>
+                </div>
+                <div className="cloned-files-empty">
+                    جاري تحميل الملفات المستنسخة...
+                </div>
+            </>
+        );
+    }
 
     return (
         <>
@@ -196,8 +130,9 @@ const MainClonedFilesSection = () => {
             ) : (
                 <div className="cloned-files-gallery">
                     {clonedFiles.map((file) => {
-                        const extension = getFileExtension(file.originalFileName || file.name);
-                        const isFromTemplate = file.sourceType === 'template';
+                        // استخراج نوع الملف من extension
+                        const fileExt = file.extension || '';
+                        const extension = fileExt.replace('.', '').toUpperCase();
                         
                         return (
                             <article 
@@ -252,8 +187,10 @@ const MainClonedFilesSection = () => {
                                         {file.name}
                                     </div>
                                     <div className="cloned-meta">
-                                        <span>{formatDate(file.displayDate)}</span>
-                                        <span className="open-hint">معاينة ↗</span>
+                                        <span>{formatDate(file.created_at)}</span>
+                                        {file.source_file_id && (
+                                            <span className="open-hint">منسوخ من #{file.source_file_id}</span>
+                                        )}
                                     </div>
                                 </div>
                             </article>
@@ -277,7 +214,7 @@ const MainClonedFilesSection = () => {
             )}
 
             {/* File Detail Modal */}
-            {showFileDetail && selectedFile && !selectedFile.isReply && (
+            {showFileDetail && selectedFile && (
                 <FileDetailModal
                     file={selectedFile}
                     isOpen={showFileDetail}
@@ -285,7 +222,6 @@ const MainClonedFilesSection = () => {
                         setShowFileDetail(false);
                         setSelectedFile(null);
                     }}
-                    onUpdate={handleUpdate}
                 />
             )}
         </>

@@ -3,16 +3,27 @@
  * نافذة تفاصيل الفاكس مع معاينة الصور والإجراءات
  */
 
-import { useState } from 'react';
-import { useAppState } from '../../context/AppStateContext';
+import { useState, useEffect } from 'react';
+import { useMainPage } from '../../context/MainPageContext';
 import Modal from '../common/Modal';
 import Button from '../common/Button';
 import ConfirmDeleteModal from '../common/ConfirmDeleteModal';
 import ConfirmPrintModal from '../common/ConfirmPrintModal';
 import './FaxDetailModal.css';
 
-const FaxDetailModal = ({ isOpen, onClose, faxId, onAddToLists, onDelete }) => {
-  const { appState, setAppState, saveData } = useAppState();
+const FaxDetailModal = ({ isOpen, onClose, faxId, onAddToLists, onDelete, isInList = false }) => {
+  const {
+    getFilteredFax,
+    getFilteredFaxWithReply,
+    getOriginalFaxPageImages,
+    updateFilteredFax,
+    deleteFilteredFax,
+    getFilteredFaxPages
+  } = useMainPage();
+  
+  const [faxData, setFaxData] = useState(null);
+  const [replyData, setReplyData] = useState(null);
+  const [pageImages, setPageImages] = useState({ main: [], dependent: [], all: [] });
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState('');
   const [note, setNote] = useState('');
@@ -24,32 +35,60 @@ const FaxDetailModal = ({ isOpen, onClose, faxId, onAddToLists, onDelete }) => {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
 
-  const fax = appState.filteredFaxes?.find(f => f.id === faxId);
+  // Load fax data when modal opens
+  useEffect(() => {
+    if (isOpen && faxId) {
+      loadFaxData();
+    }
+  }, [isOpen, faxId]);
+
+  const loadFaxData = async () => {
+    console.log('[FaxDetailModal] Loading fax data for ID:', faxId);
+    
+    // Load fax details
+    const result = await getFilteredFax(faxId);
+    console.log('[FaxDetailModal] Fax result:', result);
+    
+    if (result.success) {
+      setFaxData(result.data);
+      setNote(result.data.notes || result.data.note || '');
+      
+      // Load reply data
+      const replyResult = getFilteredFaxWithReply(faxId);
+      console.log('[FaxDetailModal] Reply result:', replyResult);
+      setReplyData(replyResult?.reply);
+      
+      // Load page images for the filtered fax
+      // We need to get the original fax and then get specific pages
+      if (result.data.original_fax_id && result.data.page_numbers) {
+        console.log('[FaxDetailModal] Loading page images for pages:', result.data.page_numbers);
+        
+        const pageNumbers = Array.isArray(result.data.page_numbers) 
+          ? result.data.page_numbers 
+          : JSON.parse(result.data.page_numbers || '[]');
+        
+        const imagesResult = await getOriginalFaxPageImages(result.data.original_fax_id, pageNumbers);
+        console.log('[FaxDetailModal] Images result:', imagesResult);
+        
+        if (imagesResult.success && imagesResult.images) {
+          // First image is the main (standalone), rest are dependent
+          const allImages = imagesResult.images.map(img => img.base64);
+          setPageImages({
+            main: allImages.length > 0 ? [allImages[0]] : [],
+            dependent: allImages.slice(1),
+            all: allImages
+          });
+        }
+      }
+    }
+  };
+
+  const fax = faxData;
 
   if (!fax) return null;
 
-  // الحصول على صور الفاكس من الصفحات
-  const getPageImages = () => {
-    const pages = appState.faxPages || [];
-    const mainPages = fax.pageIds?.map(id => pages.find(p => p.id === id)).filter(Boolean) || [];
-    const dependentPages = fax.dependentPageIds?.map(id => pages.find(p => p.id === id)).filter(Boolean) || [];
-    
-    return {
-      main: mainPages,
-      dependent: dependentPages,
-      all: [...mainPages, ...dependentPages]
-    };
-  };
-
-  const pageImages = getPageImages();
-
-  // التحقق من وجود الفاكس في أي قائمة
-  const isInAnyList = () => {
-    if (!appState.lists) return false;
-    return appState.lists.some(list => 
-      list.items?.some(item => item.type === 'fax' && item.itemId === fax.id)
-    );
-  };
+  // استخدام prop بدلاً من التحقق المحلي
+  const isInAnyList = () => isInList;
 
   const handleStartEditName = () => {
     setEditedName(fax.name);
@@ -59,13 +98,16 @@ const FaxDetailModal = ({ isOpen, onClose, faxId, onAddToLists, onDelete }) => {
   const handleSaveName = async () => {
     if (!editedName.trim()) return;
 
-    const updatedFaxes = appState.filteredFaxes.map(f =>
-      f.id === fax.id ? { ...f, name: editedName.trim() } : f
-    );
+    const result = await updateFilteredFax(fax.id, {
+      custom_name: editedName.trim()
+    });
 
-    setAppState({ ...appState, filteredFaxes: updatedFaxes });
-    await saveData();
-    setIsEditingName(false);
+    if (result.success) {
+      setFaxData(result.data);
+      setIsEditingName(false);
+    } else {
+      alert(result.error || 'فشل تحديث الاسم');
+    }
   };
 
   const handleCancelEditName = () => {
@@ -76,18 +118,21 @@ const FaxDetailModal = ({ isOpen, onClose, faxId, onAddToLists, onDelete }) => {
   const handleAddNote = async () => {
     if (!note.trim()) return;
 
-    const updatedFaxes = appState.filteredFaxes.map(f =>
-      f.id === fax.id ? { ...f, note: note.trim() } : f
-    );
+    const result = await updateFilteredFax(fax.id, {
+      notes: note.trim()
+    });
 
-    setAppState({ ...appState, filteredFaxes: updatedFaxes });
-    await saveData();
-    setNote('');
-    setIsAddingNote(false);
+    if (result.success) {
+      setFaxData(result.data);
+      setNote('');
+      setIsAddingNote(false);
+    } else {
+      alert(result.error || 'فشل حفظ الملاحظة');
+    }
   };
 
   const handleEditNote = () => {
-    setNote(fax.note);
+    setNote(fax.notes || fax.note || '');
     setIsAddingNote(true);
   };
 
@@ -96,13 +141,16 @@ const FaxDetailModal = ({ isOpen, onClose, faxId, onAddToLists, onDelete }) => {
   };
 
   const confirmDeleteNote = async () => {
-    const updatedFaxes = appState.filteredFaxes.map(f =>
-      f.id === fax.id ? { ...f, note: '' } : f
-    );
+    const result = await updateFilteredFax(fax.id, {
+      notes: ''
+    });
 
-    setAppState({ ...appState, filteredFaxes: updatedFaxes });
-    await saveData();
-    setShowDeleteNoteModal(false);
+    if (result.success) {
+      setFaxData(result.data);
+      setShowDeleteNoteModal(false);
+    } else {
+      alert(result.error || 'فشل حذف الملاحظة');
+    }
   };
 
   const handleOpenFolder = () => {
@@ -145,9 +193,18 @@ const FaxDetailModal = ({ isOpen, onClose, faxId, onAddToLists, onDelete }) => {
   const confirmDelete = async () => {
     setIsDeleting(true);
     try {
-      await onDelete(fax.id);
-      setShowDeleteModal(false);
-      onClose();
+      const result = await deleteFilteredFax(fax.id);
+      
+      if (result.success) {
+        // Also call parent's onDelete for compatibility
+        if (onDelete) {
+          await onDelete(fax.id);
+        }
+        setShowDeleteModal(false);
+        onClose();
+      } else {
+        alert(result.error || 'فشل حذف الفاكس');
+      }
     } catch (error) {
       console.error('Error deleting fax:', error);
       alert('حدث خطأ أثناء حذف الفاكس');
@@ -248,7 +305,7 @@ const FaxDetailModal = ({ isOpen, onClose, faxId, onAddToLists, onDelete }) => {
             <div className="fax-image-viewer">
               <div className="fax-image-container">
                 <img 
-                  src={pageImages.all[currentImageIndex]?.thumbnailUrl} 
+                  src={pageImages.all[currentImageIndex]} 
                   alt={`صفحة ${currentImageIndex + 1}`}
                   className="fax-preview-image"
                 />
@@ -291,13 +348,13 @@ const FaxDetailModal = ({ isOpen, onClose, faxId, onAddToLists, onDelete }) => {
         {pageImages.all.length > 1 && (
           <div className="fax-thumbnails">
             <div className="thumbnails-grid">
-              {pageImages.main.map((page, index) => (
+              {pageImages.main.map((imgBase64, index) => (
                 <div 
-                  key={page.id}
+                  key={`main-${index}`}
                   className={`thumbnail-item ${currentImageIndex === index ? 'active' : ''}`}
                   onClick={() => setCurrentImageIndex(index)}
                 >
-                  <img src={page.thumbnailUrl} alt={`صفحة ${index + 1}`} />
+                  <img src={imgBase64} alt={`صفحة ${index + 1}`} />
                   <span className="thumbnail-number">{index + 1}</span>
                 </div>
               ))}
@@ -306,15 +363,15 @@ const FaxDetailModal = ({ isOpen, onClose, faxId, onAddToLists, onDelete }) => {
                   <span>الصفحات التابعة</span>
                 </div>
               )}
-              {pageImages.dependent.map((page, index) => {
+              {pageImages.dependent.map((imgBase64, index) => {
                 const actualIndex = pageImages.main.length + index;
                 return (
                   <div 
-                    key={page.id}
+                    key={`dependent-${index}`}
                     className={`thumbnail-item dependent ${currentImageIndex === actualIndex ? 'active' : ''}`}
                     onClick={() => setCurrentImageIndex(actualIndex)}
                   >
-                    <img src={page.thumbnailUrl} alt={`صفحة تابعة ${index + 1}`} />
+                    <img src={imgBase64} alt={`صفحة تابعة ${index + 1}`} />
                     <span className="thumbnail-number">{actualIndex + 1}</span>
                   </div>
                 );

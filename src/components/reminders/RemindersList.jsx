@@ -1,79 +1,64 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import ReminderCard from './ReminderCard';
 import AddReminderModal from './AddReminderModal';
 import EditReminderModal from './EditReminderModal';
 import ReminderDetailModal from './ReminderDetailModal';
-import ReorderRemindersModal from './ReorderRemindersModal';
-import { dataAPI } from '../../services/electronAPI';
+import { useReminders } from '../../context/RemindersContext';
+import filesAPI from '../../services/filesAPI';
 
 const RemindersList = () => {
-    const [reminders, setReminders] = useState([]);
+    const { 
+        reminders: allReminders, 
+        loading,
+        createReminder, 
+        updateReminder, 
+        toggleReminder, 
+        deleteReminder,
+        addAttachment 
+    } = useReminders();
+    
     const [filter, setFilter] = useState('all'); // all, active, expired
-    const [sort, setSort] = useState('manual'); // manual, date-asc, date-desc, title-asc, title-desc
     const [showAddModal, setShowAddModal] = useState(false);
     const [editingReminder, setEditingReminder] = useState(null);
     const [viewingReminder, setViewingReminder] = useState(null);
-    const [showReorderModal, setShowReorderModal] = useState(false);
-
-    useEffect(() => {
-        loadReminders();
-    }, []);
-
-    const loadReminders = async () => {
-        try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data && result.data.reminders) {
-                // ترتيب التذكيرات حسب حقل order
-                const sortedReminders = (result.data.reminders || []).sort((a, b) => {
-                    const orderA = a.order !== undefined ? a.order : 999999;
-                    const orderB = b.order !== undefined ? b.order : 999999;
-                    return orderA - orderB;
-                });
-                setReminders(sortedReminders);
-                checkExpiredReminders(sortedReminders);
-            }
-        } catch (error) {
-            console.error('Error loading reminders:', error);
-        }
-    };
-
-    const checkExpiredReminders = (remindersList) => {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-
-        const updated = remindersList.map(reminder => {
-            const endDate = new Date(reminder.endDate);
-            endDate.setHours(0, 0, 0, 0);
-            return {
-                ...reminder,
-                isExpired: endDate < today
-            };
-        });
-
-        setReminders(updated);
-    };
 
     const handleAddReminder = async (reminderData) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                // حساب أعلى order موجود
-                const maxOrder = Math.max(0, ...(result.data.reminders || []).map(r => r.order || 0));
+            const data = {
+                title: reminderData.title,
+                description: reminderData.description || null,
+                reminder_date: reminderData.reminderDate,
+                original_fax_id: reminderData.linkedOriginalFaxId || null,
+                filtered_fax_id: reminderData.linkedFilteredFaxId || null,
+                is_active: true
+            };
 
-                const newReminder = {
-                    id: Date.now(),
-                    ...reminderData,
-                    isExpired: false,
-                    isActive: true, // التذكيرات الجديدة تكون مفعّلة افتراضيًا
-                    order: maxOrder + 1
-                };
-
-                const updatedReminders = [...(result.data.reminders || []), newReminder];
-                result.data.reminders = updatedReminders;
-
-                await dataAPI.saveData(result.data);
-                loadReminders();
+            const result = await createReminder(data);
+            
+            if (result.success) {
+                // إضافة المرفقات إذا وجدت
+                if (reminderData.attachments && reminderData.attachments.length > 0) {
+                    for (const attachment of reminderData.attachments) {
+                        // حفظ الملف أولاً
+                        const fileResult = await filesAPI.create({
+                            name: attachment.name,
+                            file_type: attachment.type,
+                            file_size: attachment.size
+                        });
+                        
+                        if (fileResult.success) {
+                            // ربط الملف بالتذكير
+                            await addAttachment(
+                                result.data.id,
+                                fileResult.data.id
+                            );
+                        }
+                    }
+                }
+                
                 setShowAddModal(false);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error adding reminder:', error);
@@ -83,16 +68,20 @@ const RemindersList = () => {
 
     const handleEditReminder = async (reminderData) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedReminders = result.data.reminders.map(r =>
-                    r.id === editingReminder.id ? { ...r, ...reminderData } : r
-                );
+            const data = {
+                title: reminderData.title,
+                description: reminderData.description || null,
+                reminder_date: reminderData.reminderDate,
+                original_fax_id: reminderData.linkedOriginalFaxId || null,
+                filtered_fax_id: reminderData.linkedFilteredFaxId || null
+            };
 
-                result.data.reminders = updatedReminders;
-                await dataAPI.saveData(result.data);
-                loadReminders();
+            const result = await updateReminder(editingReminder.id, data);
+            
+            if (result.success) {
                 setEditingReminder(null);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error editing reminder:', error);
@@ -102,15 +91,10 @@ const RemindersList = () => {
 
     const handleToggleReminder = async (reminderId) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedReminders = result.data.reminders.map(r =>
-                    r.id === reminderId ? { ...r, isActive: !r.isActive } : r
-                );
-
-                result.data.reminders = updatedReminders;
-                await dataAPI.saveData(result.data);
-                loadReminders();
+            const result = await toggleReminder(reminderId);
+            
+            if (!result.success) {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error toggling reminder:', error);
@@ -119,19 +103,14 @@ const RemindersList = () => {
     };
 
     const handleDeleteReminder = async (reminderId) => {
-        if (!confirm('هل أنت متأكد من حذف هذا التذكير؟')) {
-            return;
-        }
-
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedReminders = result.data.reminders.filter(r => r.id !== reminderId);
-                result.data.reminders = updatedReminders;
-
-                await dataAPI.saveData(result.data);
-                loadReminders();
+            const result = await deleteReminder(reminderId);
+            
+            if (result.success) {
                 setEditingReminder(null);
+                setViewingReminder(null);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error deleting reminder:', error);
@@ -140,51 +119,23 @@ const RemindersList = () => {
     };
 
     const getFilteredAndSortedReminders = () => {
-        let filtered = [...reminders];
+        let filtered = [...allReminders];
 
         // فلترة
         if (filter === 'active') {
-            filtered = filtered.filter(r => !r.isExpired);
+            filtered = filtered.filter(r => !r.isExpired && (r.is_active));
         } else if (filter === 'expired') {
             filtered = filtered.filter(r => r.isExpired);
         }
 
-        // ترتيب
+        // ترتيب حسب تاريخ التذكير (الأقرب أولاً)
         filtered.sort((a, b) => {
-            switch (sort) {
-                case 'date-asc':
-                    return new Date(a.endDate) - new Date(b.endDate);
-                case 'date-desc':
-                    return new Date(b.endDate) - new Date(a.endDate);
-                case 'title-asc':
-                    return a.title.localeCompare(b.title, 'ar');
-                case 'title-desc':
-                    return b.title.localeCompare(a.title, 'ar');
-                case 'manual': // الترتيب اليدوي
-                    const orderA = a.order !== undefined ? a.order : 999999;
-                    const orderB = b.order !== undefined ? b.order : 999999;
-                    return orderA - orderB;
-                default:
-                    return 0;
-            }
+            const dateA = new Date(a.reminder_date || a.reminderDate);
+            const dateB = new Date(b.reminder_date || b.reminderDate);
+            return dateA - dateB; // الأقرب أولاً
         });
 
         return filtered;
-    };
-
-    const handleSaveOrder = async (orderedReminders) => {
-        try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                result.data.reminders = orderedReminders;
-                await dataAPI.saveData(result.data);
-                setReminders(orderedReminders);
-                checkExpiredReminders(orderedReminders);
-            }
-        } catch (error) {
-            console.error('Error saving reminders order:', error);
-            alert('حدث خطأ أثناء حفظ الترتيب');
-        }
     };
 
     const filteredReminders = getFilteredAndSortedReminders();
@@ -198,19 +149,9 @@ const RemindersList = () => {
                         <path d="M9 17v1a3 3 0 0 0 6 0v-1" />
                     </svg>
                     التذكيرات 
-                    <span className="files-count">({reminders.length})</span>
+                    <span className="files-count">({allReminders.length})</span>
                 </h2>
                 <div className="reminders-header-actions">
-                    {reminders.length > 1 && sort === 'manual' && (
-                        <button className="btn-reorder" onClick={() => setShowReorderModal(true)}>
-                            <svg className="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <path d="M3 8h18" />
-                                <path d="M3 16h18" />
-                                <path d="M11 3v18" />
-                            </svg>
-                            إعادة الترتيب
-                        </button>
-                    )}
                     <button className="btn-add-category" onClick={() => setShowAddModal(true)}>
                         <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M12 5a1 1 0 0 1 1 1v5h5a1 1 0 0 1 0 2h-5v5a1 1 0 0 1 -2 0v-5h-5a1 1 0 0 1 0 -2h5v-5a1 1 0 0 1 1 -1" />
@@ -253,18 +194,6 @@ const RemindersList = () => {
                         <span>المنتهية</span>
                     </label>
                 </div>
-
-                <select
-                    className="filter-select"
-                    value={sort}
-                    onChange={(e) => setSort(e.target.value)}
-                >
-                    <option value="manual">الترتيب اليدوي</option>
-                    <option value="date-asc">التاريخ (الأقرب أولاً)</option>
-                    <option value="date-desc">التاريخ (الأبعد أولاً)</option>
-                    <option value="title-asc">العنوان (أ-ي)</option>
-                    <option value="title-desc">العنوان (ي-أ)</option>
-                </select>
             </div>
 
             {filteredReminders.length === 0 ? (
@@ -320,14 +249,6 @@ const RemindersList = () => {
                     }}
                     onDelete={() => handleDeleteReminder(viewingReminder.id)}
                     onToggle={() => handleToggleReminder(viewingReminder.id)}
-                />
-            )}
-
-            {showReorderModal && (
-                <ReorderRemindersModal
-                    reminders={reminders}
-                    onClose={() => setShowReorderModal(false)}
-                    onSave={handleSaveOrder}
                 />
             )}
         </div>

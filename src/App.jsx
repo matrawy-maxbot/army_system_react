@@ -2,6 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { AppStateProvider, useAppState } from './context/AppStateContext';
 import { SettingsProvider } from './context/SettingsContext';
 import { ModalStackProvider } from './context/ModalStackContext';
+import { RemindersProvider } from './context/RemindersContext';
+import { TasksProvider } from './context/TasksContext';
+import { TemplatesProvider } from './context/TemplatesContext';
+import { ArchiveProvider } from './context/ArchiveContext';
+import { MainPageProvider, useMainPage } from './context/MainPageContext';
 import { ToastProvider, useToast } from './components/common/ToastContainer';
 import { TitleBar, Header, Sidebar, TabBar, Footer } from './components/layout';
 import { OriginalFaxSection, FaxGrid, UploadFaxModal, FilterFaxModal, DeleteFaxModal, FaxRepliesSection, FaxDetailModal, SelectFaxModal, SelectTemplateModal, ReplyDetailModal } from './components/faxes';
@@ -18,6 +23,7 @@ import { ListsView } from './components/lists';
 import { TemplatesView } from './components/templates';
 import { SettingsModal } from './components/settings';
 import settingsAPI from './services/settingsAPI';
+import originalFaxesAPI from './services/originalFaxesAPI';
 
 import ArchivePage from './pages/ArchivePage';
 import BackupPage from './pages/BackupPage';
@@ -29,6 +35,17 @@ import './styles/main-page.css';
 
 function AppContent() {
     const { updateState, appState } = useAppState();
+    const { 
+        originalFaxes,
+        filteredFaxes: backendFilteredFaxes,
+        replies,
+        createReply,
+        deleteFilteredFax,
+        fetchFilteredFaxes,
+        loading: mainPageLoading,
+        error: mainPageError,
+        checkIfInList
+    } = useMainPage();
     const toast = useToast();
     
     // Check API connection on app start
@@ -93,143 +110,19 @@ function AppContent() {
     const [hasSeenWelcome, setHasSeenWelcome] = useState(false);
     const [activeSection, setActiveSection] = useState('login');
 
-    const handleUpload = async (uploadData) => {
-        const { type, pdf, pdfs, images } = uploadData;
-        
-        console.log('Upload data:', uploadData);
-        
-        // إنشاء الفاكس الأصلي
-        let originalFax;
-        let faxPages = [];
-        
-        // معالجة النوع الجديد: mixed (ملفات وصور متعددة)
-        if (type === 'mixed') {
-            const allPdfs = pdfs || [];
-            const allImages = images || [];
-            const totalFiles = allPdfs.length + allImages.length;
-            
-            if (totalFiles === 0) {
-                console.error('لا توجد ملفات للرفع');
-                return;
-            }
-            
-            // تحديد نوع الفاكس واسمه
-            let fileType = 'mixed';
-            let fileName = '';
-            
-            if (allPdfs.length > 0 && allImages.length === 0) {
-                fileType = 'pdf';
-                fileName = allPdfs.length === 1 ? allPdfs[0].name : `${allPdfs.length} ملفات PDF`;
-            } else if (allImages.length > 0 && allPdfs.length === 0) {
-                fileType = 'images';
-                fileName = `${allImages.length} صورة`;
-            } else {
-                fileType = 'mixed';
-                fileName = `${allPdfs.length} PDF + ${allImages.length} صورة`;
-            }
-            
-            // حساب عدد الصفحات (كل PDF له عدد عشوائي من الصفحات، كل صورة = صفحة واحدة)
-            let pageCount = allImages.length;
-            allPdfs.forEach(() => {
-                pageCount += Math.floor(Math.random() * 10) + 3; // صفحات عشوائية لكل PDF
-            });
-            
-            originalFax = {
-                id: Date.now(),
-                fileName: fileName,
-                filePath: 'mock://mixed-files',
-                fileType: fileType,
-                images: allImages.map(img => img.preview),
-                pdfs: allPdfs,
-                pageCount: pageCount,
-                uploadDate: new Date().toISOString()
-            };
-            
-            // إنشاء صفحات من ملفات PDF
-            let currentPageIndex = 0;
-            allPdfs.forEach((pdfFile, pdfIndex) => {
-                const pdfPageCount = Math.floor(Math.random() * 10) + 3;
-                for (let i = 0; i < pdfPageCount; i++) {
-                    faxPages.push({
-                        id: `page-${Date.now()}-${currentPageIndex}`,
-                        pageIndex: currentPageIndex,
-                        thumbnailUrl: `https://via.placeholder.com/200x280/ef4444/ffffff?text=PDF+${pdfIndex + 1}+صفحة+${i+1}`,
-                        assignedFaxId: null,
-                        isStandalone: false,
-                        sourceType: 'pdf',
-                        sourceName: pdfFile.name
-                    });
-                    currentPageIndex++;
-                }
-            });
-            
-            // إنشاء صفحات من الصور
-            allImages.forEach((img, i) => {
-                faxPages.push({
-                    id: `page-${Date.now()}-${currentPageIndex}`,
-                    pageIndex: currentPageIndex,
-                    thumbnailUrl: img.preview,
-                    assignedFaxId: null,
-                    isStandalone: false,
-                    sourceType: 'image',
-                    sourceName: img.name
-                });
-                currentPageIndex++;
-            });
-        }
-        // معالجة النوع القديم للتوافق
-        else if (type === 'pdf' && pdf) {
-            // معالجة PDF
-            originalFax = {
-                id: Date.now(),
-                fileName: pdf.name,
-                filePath: pdf.preview,
-                fileType: 'pdf',
-                images: [],
-                pageCount: Math.floor(Math.random() * 10) + 3, // رقم عشوائي للاختبار
-                uploadDate: new Date().toISOString()
-            };
-            
-            // إنشاء صفحات للـ PDF
-            for (let i = 0; i < originalFax.pageCount; i++) {
-                faxPages.push({
-                    id: `page-${Date.now()}-${i}`,
-                    pageIndex: i,
-                    thumbnailUrl: `https://via.placeholder.com/200x280/e8eaed/1a202c?text=صفحة+${i+1}`,
-                    assignedFaxId: null,
-                    isStandalone: false
-                });
-            }
-        } else if (type === 'images' && images && images.length > 0) {
-            // معالجة الصور
-            originalFax = {
-                id: Date.now(),
-                fileName: `مجموعة_صور_${images.length}.pdf`,
-                filePath: 'mock://merged-pdf',
-                fileType: 'images',
-                images: images.map(img => img.preview),
-                pageCount: images.length,
-                uploadDate: new Date().toISOString()
-            };
-            
-            // إنشاء صفحات من الصور
-            faxPages = images.map((img, i) => ({
-                id: `page-${Date.now()}-${i}`,
-                pageIndex: i,
-                thumbnailUrl: img.preview,
-                assignedFaxId: null,
-                isStandalone: false
-            }));
-        }
-        
-        // تحديث الحالة مباشرة
-        if (originalFax) {
-            await updateState({
-                originalFax,
-                faxPages,
-                currentFilteringSession: { isActive: false, nextFaxNumber: 1 }
-            });
-        }
+    // Helper function to convert blob URL to base64 (not needed anymore - kept for compatibility)
+    const blobUrlToBase64 = (blobUrl) => {
+        return new Promise((resolve, reject) => {
+            fetch(blobUrl)
+                .then(res => res.blob())
+                .then(blob => {
+                    const reader = new FileReader();
+                    reader.onloadend = () => resolve(reader.result);
+                    reader.onerror = reject;
+                    reader.readAsDataURL(blob);
+                })
+                .catch(reject);
+        });
     };
 
     const handleSectionChange = (section) => {
@@ -286,56 +179,55 @@ function AppContent() {
     const handleTemplateSelected = async (template) => {
         if (!tempSelectedFaxId) return;
 
-        const selectedFax = appState.filteredFaxes?.find(f => f.id === tempSelectedFaxId);
+        const selectedFax = backendFilteredFaxes?.find(f => f.id === tempSelectedFaxId);
 
-        // إنشاء رد جديد
-        const newReply = {
-            id: `reply-${Date.now()}`,
-            faxId: tempSelectedFaxId,
-            name: template ? `رد - ${template.name}` : 'مستند فارغ',
-            templateId: template?.id || null,
-            templateName: template?.name || null,
-            fileType: template?.fileType || 'docx',
+        // إنشاء رد جديد عبر Backend API
+        const replyName = template ? `رد - ${template.name}` : 'مستند فارغ';
+        const replyData = {
+            filtered_fax_id: tempSelectedFaxId,
+            file_id: null, // سيتم إضافته لاحقاً عند إنشاء الملف
+            name: replyName,
+            template_id: template?.id || null,
             status: 'draft',
-            createdDate: new Date().toISOString(),
-            lastModified: new Date().toISOString(),
-            note: '',
-            isCreatedFromTemplate: template ? true : false,
-            createdFromTemplateId: template?.id || null,
-            createdFromTemplateName: template?.name || null
+            note: ''
         };
 
-        const updatedReplies = [...(appState.faxReplies || []), newReply];
-        await updateState({ faxReplies: updatedReplies });
+        const result = await createReply(replyData);
 
-        setShowSelectTemplate(false);
-        setTempSelectedFaxId(null);
+        if (result.success) {
+            setShowSelectTemplate(false);
+            setTempSelectedFaxId(null);
 
-        toast.success(
-            `تم إنشاء الرد "${newReply.name}" بنجاح للفاكس "${selectedFax?.name}"`,
-            'تم إنشاء الرد'
-        );
+            toast.success(
+                `تم إنشاء الرد "${replyName}" بنجاح للفاكس "${selectedFax?.name || selectedFax?.custom_name}"`,
+                'تم إنشاء الرد'
+            );
+        } else {
+            toast.error(result.error || 'فشل إنشاء الرد', 'خطأ');
+        }
     };
 
     // Handle delete fax from detail modal
     const handleDeleteFaxFromDetail = async (faxId) => {
-        const updatedFaxes = appState.filteredFaxes?.filter(f => f.id !== faxId) || [];
-        await updateState({ filteredFaxes: updatedFaxes });
-        setShowFaxDetail(false);
-        toast.success('تم حذف الفاكس بنجاح', 'تم الحذف');
+        const result = await deleteFilteredFax(faxId);
+        
+        if (result.success) {
+            setShowFaxDetail(false);
+            toast.success('تم حذف الفاكس بنجاح', 'تم الحذف');
+        } else {
+            toast.error(result.error || 'فشل حذف الفاكس', 'خطأ');
+        }
     };
 
-    // Check if fax is in lists
+    // Check if fax is in lists - استخدام MainPageContext
     const isFaxInLists = (faxId) => {
-        return appState.lists?.some(list => 
-            list.items?.some(item => item.type === 'fax' && item.itemId === faxId)
-        ) || false;
+        return checkIfInList(faxId, 'fax');
     };
 
     // Handle reply row click
     const handleReplyClick = (faxId) => {
-        // Find the reply for this fax
-        const reply = appState.faxReplies?.find(r => r.faxId === faxId);
+        // Find the reply for this fax from backend replies
+        const reply = replies?.find(r => r.filtered_fax_id === faxId);
         if (reply) {
             setSelectedReplyId(reply.id);
             setShowReplyDetail(true);
@@ -361,7 +253,7 @@ function AppContent() {
     const handleSelectAll = () => {
         const allFaxIds = new Set();
         // Don't include original fax - only filtered faxes can be selected
-        appState.filteredFaxes?.forEach(fax => allFaxIds.add(fax.id));
+        (backendFilteredFaxes || []).forEach(fax => allFaxIds.add(fax.id));
         setSelectedFaxes(allFaxIds);
     };
 
@@ -392,18 +284,26 @@ function AppContent() {
     };
 
     const confirmDelete = async () => {
-        // Delete selected faxes (only filtered faxes, not original)
-        let updatedFilteredFaxes = appState.filteredFaxes || [];
+        const faxIds = Array.from(selectedFaxes);
+        let successCount = 0;
+        let failCount = 0;
 
-        updatedFilteredFaxes = updatedFilteredFaxes.filter(
-            fax => !selectedFaxes.has(fax.id)
-        );
+        for (const faxId of faxIds) {
+            const result = await deleteFilteredFax(faxId);
+            if (result.success) {
+                successCount++;
+            } else {
+                failCount++;
+            }
+        }
 
-        await updateState({ 
-            filteredFaxes: updatedFilteredFaxes
-        });
+        if (successCount > 0) {
+            toast.success(`تم حذف ${successCount} فاكس بنجاح`, 'تم الحذف');
+        }
+        if (failCount > 0) {
+            toast.error(`فشل حذف ${failCount} فاكس`, 'خطأ');
+        }
 
-        toast.success(`تم حذف ${selectedFaxes.size} فاكس بنجاح`, 'تم الحذف');
         setSelectedFaxes(new Set());
         setSelectionMode(false);
         setShowDeleteConfirm(false);
@@ -521,7 +421,7 @@ function AppContent() {
                             <div className="section-head">
                                 <div className="section-title">
                                     <h2>الفاكسات</h2>
-                                    <span>{(appState.filteredFaxes?.length || 0) + (appState.originalFax ? 1 : 0)} عناصر</span>
+                                    <span>{(backendFilteredFaxes?.length || 0) + (originalFaxes?.length || 0)} عناصر</span>
                                 </div>
                                 <div className="actions">
                                     {!selectionMode ? (
@@ -576,9 +476,10 @@ function AppContent() {
 
                             {/* Fax Grid */}
                             <div className="fax-grid">
-                                {/* Original Fax Card */}
-                                {appState.originalFax && (
+                                {/* Original Fax Cards */}
+                                {originalFaxes && originalFaxes.map((originalFax) => (
                                     <article 
+                                        key={`original-${originalFax.id}`}
                                         className="fax-card original"
                                         data-name="الفاكس الأصلي"
                                         onClick={() => {
@@ -604,39 +505,17 @@ function AppContent() {
                                         </div>
                                         <div className="card-body">
                                             <div className="card-title">
-                                                <strong>الفاكس الأصلي</strong>
+                                                <strong>{originalFax.name || 'الفاكس الأصلي'}</strong>
                                                 <span className="source">المصدر</span>
                                             </div>
                                             <div className="meta">
-                                                <span>PDF · {appState.originalFax.pageCount} صفحات · {new Date(appState.originalFax.uploadDate).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+                                                <span>PDF · {originalFax.page_count || 0} صفحات · {originalFax.uploaded_at && new Date(originalFax.uploaded_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
                                             </div>
                                         </div>
                                         
                                         {!selectionMode && (
                                             <>
-                                                {/* Star button for original fax */}
-                                                <button 
-                                                    className={`fax-star-btn ${appState.originalFax.id && appState.lists?.some(list => 
-                                                        list.items?.some(item => item.type === 'originalFax' && item.itemId === appState.originalFax.id)
-                                                    ) ? 'in-list' : ''}`}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handleAddToLists({
-                                                            type: 'originalFax',
-                                                            id: appState.originalFax.id,
-                                                            fileName: appState.originalFax.fileName
-                                                        });
-                                                    }}
-                                                    title="إضافة إلى القوائم"
-                                                >
-                                                    <svg viewBox="0 0 24 24" fill={appState.originalFax.id && appState.lists?.some(list => 
-                                                        list.items?.some(item => item.type === 'originalFax' && item.itemId === appState.originalFax.id)
-                                                    ) ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2">
-                                                        <path d="M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873z"/>
-                                                    </svg>
-                                                </button>
-                                                
-                                                {/* Delete button - appears on hover below star */}
+                                                {/* Delete button - appears on hover */}
                                                 <button 
                                                     className="fax-delete-btn"
                                                     onClick={(e) => {
@@ -653,19 +532,22 @@ function AppContent() {
                                             </>
                                         )}
                                     </article>
-                                )}
+                                ))}
 
                                 {/* Filtered Faxes */}
-                                {appState.filteredFaxes && appState.filteredFaxes.map((fax, index) => {
-                                    const hasReply = appState.faxReplies?.some(r => r.faxId === fax.id);
+                                {(backendFilteredFaxes || []).map((fax, index) => {
+                                    const hasReply = replies?.some(r => r.filtered_fax_id === fax.id);
                                     const isInLists = isFaxInLists(fax.id);
                                     const isSelected = selectedFaxes.has(fax.id);
+                                    
+                                    // استخدام page_count من Backend مباشرة
+                                    const totalPages = fax.page_count || 0;
                                     
                                     return (
                                         <article 
                                             key={fax.id} 
                                             className={`fax-card ${isSelected ? 'selected' : ''}`}
-                                            data-name={`فاكس ${index + 1}`}
+                                            data-name={fax.name || `فاكس ${index + 1}`}
                                             onClick={() => {
                                                 if (selectionMode) {
                                                     handleToggleFaxSelection(fax.id);
@@ -686,7 +568,7 @@ function AppContent() {
                                             )}
                                             
                                             <div className="preview">
-                                                <span className="tag">صفحات</span>
+                                                <span className="tag">فاكس #{fax.faxNumber || index + 1}</span>
                                                 <div className="paper">
                                                     <i></i>
                                                     <i></i>
@@ -698,11 +580,11 @@ function AppContent() {
                                             </div>
                                             <div className="card-body">
                                                 <div className="card-title">
-                                                    <strong>{fax.name || `فاكس ${index + 1}`}</strong>
-                                                    <span className="meta">{new Date(fax.creationDate).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })}</span>
+                                                    <strong>{fax.name || `فاكس ${fax.faxNumber || index + 1}`}</strong>
+                                                    <span className="meta">{new Date(fax.created_at || fax.uploaded_at || Date.now()).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })}</span>
                                                 </div>
                                                 <div className="meta">
-                                                    <span>{fax.pages?.length || 0} صفحة · فاكس مفلتر</span>
+                                                    <span>{totalPages} صفحة · فاكس مفلتر</span>
                                                 </div>
                                                 
                                                 {/* Check if there's a reply */}
@@ -722,7 +604,11 @@ function AppContent() {
                                                                 <strong>رد {fax.name || `فاكس ${index + 1}`}</strong>
                                                                 <span>Word · مستند مرتبط</span>
                                                             </div>
-                                                            <span className="status">مسودة</span>
+                                                            <span className={`status status-${replies?.find(r => r.filtered_fax_id === fax.id)?.status || 'draft'}`}>
+                                                                {replies?.find(r => r.filtered_fax_id === fax.id)?.status === 'completed' ? 'مكتمل' : 
+                                                                 replies?.find(r => r.filtered_fax_id === fax.id)?.status === 'in_progress' ? 'قيد العمل' : 
+                                                                 'مسودة'}
+                                                            </span>
                                                             
                                                             {/* Chevron indicator - shows on hover */}
                                                             <span className="file-chevron">‹</span>
@@ -829,17 +715,18 @@ function AppContent() {
             <UploadFaxModal 
                 isOpen={showUploadFax}
                 onClose={() => setShowUploadFax(false)}
-                onUpload={handleUpload}
             />
 
             <FilterFaxModal 
                 isOpen={showFilterFax}
                 onClose={() => setShowFilterFax(false)}
+                originalFaxId={originalFaxes && originalFaxes.length > 0 ? originalFaxes[0].id : null}
             />
 
             <DeleteFaxModal 
                 isOpen={showDeleteFax}
                 onClose={() => setShowDeleteFax(false)}
+                originalFaxId={originalFaxes && originalFaxes.length > 0 ? originalFaxes[0].id : null}
             />
 
             <AddToListsModal 
@@ -884,6 +771,7 @@ function AppContent() {
                         setTempSelectedFaxId(null);
                     }}
                     onSelect={handleTemplateSelected}
+                    filteredFaxId={tempSelectedFaxId}
                 />
             )}
 
@@ -926,7 +814,17 @@ function App() {
             <SettingsProvider>
                 <AppStateProvider>
                     <ModalStackProvider>
-                        <AppContent />
+                        <RemindersProvider>
+                            <TasksProvider>
+                                <TemplatesProvider>
+                                    <ArchiveProvider>
+                                        <MainPageProvider>
+                                            <AppContent />
+                                        </MainPageProvider>
+                                    </ArchiveProvider>
+                                </TemplatesProvider>
+                            </TasksProvider>
+                        </RemindersProvider>
                     </ModalStackProvider>
                 </AppStateProvider>
             </SettingsProvider>

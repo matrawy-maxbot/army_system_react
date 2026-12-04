@@ -1,20 +1,11 @@
 import React from 'react';
-import { useAppState } from '../../context/AppStateContext';
+import { useMainPage } from '../../context/MainPageContext';
 
-const OriginalFaxSection = ({ onUploadClick, onEditClick, onDeleteClick, onFilterClick, onAddToLists }) => {
-    const { appState } = useAppState();
-    const originalFax = appState.originalFax;
-
-    // التحقق من وجود الفاكس في أي قائمة
-    const isInAnyList = () => {
-        if (!originalFax || !appState.lists) return false;
-        
-        return appState.lists.some(list => 
-            list.items?.some(item => 
-                item.type === 'originalFax' && item.itemId === originalFax.id
-            )
-        );
-    };
+const OriginalFaxSection = ({ onUploadClick, onEditClick, onDeleteClick, onFilterClick }) => {
+    const { originalFaxes } = useMainPage();
+    
+    // استخدام أول فاكس أصلي من MainPageContext
+    const originalFax = originalFaxes && originalFaxes.length > 0 ? originalFaxes[0] : null;
 
     return (
         <section className="original-fax-section">
@@ -59,22 +50,13 @@ const OriginalFaxSection = ({ onUploadClick, onEditClick, onDeleteClick, onFilte
                             </svg>
                         </div>
                         <div className="original-fax-info">
-                            <h3 id="originalFaxName">{originalFax.fileName}</h3>
+                            <h3 id="originalFaxName">{originalFax.original_name || originalFax.name}</h3>
                             <p id="originalFaxDetails">
-                                {originalFax.fileType === 'pdf' ? 'ملف PDF' : 'صور متعددة'} • {originalFax.pageCount} صفحة
+                                ملف PDF • {originalFax.page_count || 0} صفحة
                             </p>
                         </div>
                     </div>
                     <div className="original-fax-actions">
-                        <button 
-                            className={`btn-icon-action ${isInAnyList() ? 'in-list' : ''}`}
-                            onClick={onAddToLists}
-                            title={isInAnyList() ? 'موجود في القوائم' : 'إضافة إلى القوائم'}
-                        >
-                            <svg className="svg-icon" viewBox="0 0 24 24" fill={isInAnyList() ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873z"/>
-                            </svg>
-                        </button>
                         <button className="btn-icon-action" onClick={onEditClick} title="تغيير">
                             <svg className="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                 <path d="M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1"/>

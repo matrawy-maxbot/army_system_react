@@ -27,6 +27,12 @@ import TemplatesRepository from '../src/shared/repositories/templatesRepository.
 import TemplatesController from '../src/shared/controllers/templatesController.js';
 import ListsRepository from '../src/shared/repositories/listsRepository.js';
 import ListsController from '../src/shared/controllers/listsController.js';
+import RemindersRepository from '../src/shared/repositories/remindersRepository.js';
+import RemindersController from '../src/shared/controllers/remindersController.js';
+import TasksRepository from '../src/shared/repositories/tasksRepository.js';
+import TasksController from '../src/shared/controllers/tasksController.js';
+import ArchiveRepository from '../src/shared/repositories/archiveRepository.js';
+import ArchiveController from '../src/shared/controllers/archiveController.js';
 import createSettingsRoutes from './routes/settingsRoutes.js';
 import createFilesRoutes from './routes/filesRoutes.js';
 import createOriginalFaxesRoutes from './routes/originalFaxesRoutes.js';
@@ -34,6 +40,9 @@ import createFilteredFaxesRoutes from './routes/filteredFaxesRoutes.js';
 import createRepliesRoutes from './routes/repliesRoutes.js';
 import createTemplatesRoutes from './routes/templatesRoutes.js';
 import createListsRoutes from './routes/listsRoutes.js';
+import createRemindersRoutes from './routes/remindersRoutes.js';
+import createTasksRoutes from './routes/tasksRoutes.js';
+import createArchiveRoutes from './routes/archiveRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -85,10 +94,17 @@ async function startServer() {
     null // No Electron app in dev mode
   );
 
+  const archiveRepository = new ArchiveRepository(db);
+  const archiveController = new ArchiveController(
+    archiveRepository,
+    null // No Electron app in dev mode
+  );
+
   const filesRepository = new FilesRepository(db);
   const filesController = new FilesController(
     filesRepository,
-    null // No Electron app in dev mode
+    null, // No Electron app in dev mode
+    archiveRepository // Pass archive repo for folder/category names
   );
 
   const originalFaxesRepository = new OriginalFaxesRepository(db);
@@ -119,13 +135,29 @@ async function startServer() {
     templatesRepository,
     filesRepository,
     repliesRepository,
-    null // No Electron app in dev mode
+    null, // No Electron app in dev mode
+    filesController // Pass files controller for moving files
   );
 
   const listsRepository = new ListsRepository(db);
   const listsController = new ListsController(
     listsRepository,
     filesRepository,
+    null // No Electron app in dev mode
+  );
+
+  const remindersRepository = new RemindersRepository(db);
+  const remindersController = new RemindersController(
+    remindersRepository,
+    originalFaxesRepository,
+    filteredFaxesRepository,
+    filesRepository,
+    null // No Electron app in dev mode
+  );
+
+  const tasksRepository = new TasksRepository(db);
+  const tasksController = new TasksController(
+    tasksRepository,
     null // No Electron app in dev mode
   );
 
@@ -158,6 +190,15 @@ async function startServer() {
 
   // Lists routes
   app.use('/api/lists', createListsRoutes(listsController));
+
+  // Reminders routes
+  app.use('/api/reminders', createRemindersRoutes(remindersController));
+
+  // Tasks routes
+  app.use('/api/tasks', createTasksRoutes(tasksController));
+
+  // Archive routes
+  app.use('/api/archive', createArchiveRoutes(archiveController));
 
   // ==================== Health Check ====================
 
@@ -286,6 +327,61 @@ async function startServer() {
     console.log('      GET    /api/lists/:id/check-item');
     console.log('      DELETE /api/lists/:id/clear');
     console.log('      GET    /api/lists/item-lists');
+    console.log('');
+    console.log('   ⏰ Reminders API (16 endpoints):');
+    console.log('      POST   /api/reminders');
+    console.log('      GET    /api/reminders');
+    console.log('      GET    /api/reminders/standalone');
+    console.log('      GET    /api/reminders/active-today');
+    console.log('      GET    /api/reminders/date-range');
+    console.log('      GET    /api/reminders/original-fax/:originalFaxId');
+    console.log('      GET    /api/reminders/filtered-fax/:filteredFaxId');
+    console.log('      GET    /api/reminders/:id');
+    console.log('      PATCH  /api/reminders/:id');
+    console.log('      PATCH  /api/reminders/:id/toggle-active');
+    console.log('      DELETE /api/reminders/:id');
+    console.log('      POST   /api/reminders/reorder');
+    console.log('      GET    /api/reminders/:id/attachments');
+    console.log('      POST   /api/reminders/:id/attachments');
+    console.log('      DELETE /api/reminders/attachments/:attachmentId');
+    console.log('      POST   /api/reminders/:id/attachments/reorder');
+    console.log('');
+    console.log('   ✅ Tasks API (11 endpoints):');
+    console.log('      POST   /api/tasks');
+    console.log('      GET    /api/tasks');
+    console.log('      GET    /api/tasks/completed');
+    console.log('      GET    /api/tasks/pending');
+    console.log('      GET    /api/tasks/statistics');
+    console.log('      GET    /api/tasks/:id');
+    console.log('      PUT    /api/tasks/:id');
+    console.log('      PATCH  /api/tasks/:id/toggle');
+    console.log('      PATCH  /api/tasks/:id/sort-order');
+    console.log('      POST   /api/tasks/bulk/sort-order');
+    console.log('      DELETE /api/tasks/:id');
+    console.log('');
+    console.log('   🗂️  Archive API (21 endpoints):');
+    console.log('      # Categories');
+    console.log('      GET    /api/archive/categories');
+    console.log('      GET    /api/archive/categories/stats');
+    console.log('      GET    /api/archive/categories/:id');
+    console.log('      GET    /api/archive/categories/:id/stats');
+    console.log('      POST   /api/archive/categories');
+    console.log('      PUT    /api/archive/categories/:id');
+    console.log('      DELETE /api/archive/categories/:id');
+    console.log('      POST   /api/archive/categories/sort-order');
+    console.log('      # Folders');
+    console.log('      GET    /api/archive/folders');
+    console.log('      GET    /api/archive/folders/stats');
+    console.log('      GET    /api/archive/folders/:id');
+    console.log('      GET    /api/archive/folders/:id/stats');
+    console.log('      GET    /api/archive/categories/:categoryId/folders');
+    console.log('      POST   /api/archive/folders');
+    console.log('      PUT    /api/archive/folders/:id');
+    console.log('      DELETE /api/archive/folders/:id');
+    console.log('      POST   /api/archive/folders/sort-order');
+    console.log('      # General');
+    console.log('      GET    /api/archive/tree');
+    console.log('      GET    /api/archive/statistics');
     console.log('='.repeat(60));
     console.log('');
     console.log('💡 Press Ctrl+C to stop the server');

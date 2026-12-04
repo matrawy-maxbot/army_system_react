@@ -1,10 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { dataAPI } from '../../services/electronAPI';
+import listsAPI from '../../services/listsAPI';
+import filteredFaxesAPI from '../../services/filteredFaxesAPI';
+import repliesAPI from '../../services/repliesAPI';
+import FileDetailModal from '../archive/FileDetailModal';
+import FolderViewModal from '../archive/FolderViewModal';
+import FaxDetailModal from '../faxes/FaxDetailModal';
 
 const ListItemsView = ({ list, onClose }) => {
     const [items, setItems] = useState([]);
-    const [faxes, setFaxes] = useState([]);
-    const [replies, setReplies] = useState([]);
+    const [loading, setLoading] = useState(false);
+    const [selectedItem, setSelectedItem] = useState(null);
+    const [showFileModal, setShowFileModal] = useState(false);
+    const [showFolderModal, setShowFolderModal] = useState(false);
+    const [showFaxModal, setShowFaxModal] = useState(false);
 
     useEffect(() => {
         loadItems();
@@ -12,33 +20,35 @@ const ListItemsView = ({ list, onClose }) => {
 
     const loadItems = async () => {
         try {
-            const result = await dataAPI.loadData();
+            setLoading(true);
+            const result = await listsAPI.getItems(list.id);
+            
             if (result.success && result.data) {
-                setFaxes(result.data.filteredFaxes || []);
-                setReplies(result.data.replies || []);
-                
-                // تحديث عناصر القائمة
-                const currentList = result.data.lists?.find(l => l.id === list.id);
-                setItems(currentList?.items || []);
+                // البيانات تأتي مع معلومات الملف من الـ JOIN
+                setItems(result.data);
+            } else {
+                console.error('Error loading items:', result.error);
+                setItems([]);
             }
         } catch (error) {
             console.error('Error loading items:', error);
+            setItems([]);
+        } finally {
+            setLoading(false);
         }
     };
 
-    const handleRemoveItem = async (itemType, itemId) => {
+    const handleRemoveItem = async (item) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const currentList = result.data.lists.find(l => l.id === list.id);
-                if (currentList) {
-                    currentList.items = currentList.items.filter(
-                        item => !(item.type === itemType && item.itemId === itemId)
-                    );
-                    
-                    await dataAPI.saveData(result.data);
-                    loadItems();
-                }
+            const result = await listsAPI.removeItem(list.id, {
+                item_type: item.item_type,
+                file_id: item.file_id
+            });
+            
+            if (result.success) {
+                await loadItems();
+            } else {
+                alert(result.error || 'حدث خطأ أثناء إزالة العنصر');
             }
         } catch (error) {
             console.error('Error removing item:', error);
@@ -46,50 +56,101 @@ const ListItemsView = ({ list, onClose }) => {
         }
     };
 
-    const getItemData = (item) => {
-        if (item.type === 'fax') {
-            const fax = faxes.find(f => f.id === item.itemId);
-            if (fax) {
-                return {
-                    name: `فاكس رقم ${fax.faxNumber}`,
-                    icon: (
-                        <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M14 3v4a1 1 0 0 0 1 1h4" />
-                            <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
-                            <path d="M11 14a2 2 0 1 0 2 2" />
-                            <path d="M11 10h1" />
-                        </svg>
-                    ),
-                    type: 'فاكس'
-                };
-            }
-        } else if (item.type === 'reply') {
-            const reply = replies.find(r => r.id === item.itemId);
-            if (reply) {
-                return {
-                    name: reply.name,
-                    icon: (
-                        <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M14 3v4a1 1 0 0 0 1 1h4" />
-                            <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
-                            <path d="M9 11h6" />
-                            <path d="M9 15h4" />
-                        </svg>
-                    ),
-                    type: 'رد'
-                };
-            }
+    const handleItemClick = (item) => {
+        // For folders, open folder modal
+        if (item.item_type === 'folder') {
+            setSelectedItem(item);
+            setShowFolderModal(true);
         }
-        return null;
+        // For filtered_fax, open fax detail modal
+        else if (item.item_type === 'filtered_fax') {
+            setSelectedItem({
+                id: item.file_id
+            });
+            setShowFaxModal(true);
+        }
+        // For files and replies, open file detail modal
+        else if (item.item_type === 'file' || item.item_type === 'reply') {
+            // Convert to format expected by FileDetailModal
+            const fileData = {
+                id: item.file_id,
+                name: item.file_name,
+                stored_path: item.stored_path,
+                extension: item.extension,
+                mime_type: item.mime_type,
+                size_bytes: item.size_bytes,
+                is_pinned: item.is_pinned,
+                created_at: item.file_created_at
+            };
+            setSelectedItem(fileData);
+            setShowFileModal(true);
+        }
+        // For original_fax, we don't have a detail modal, so do nothing
     };
 
-    const validItems = items.map(item => ({
-        ...item,
-        data: getItemData(item)
-    })).filter(item => item.data !== null);
+    const getItemIcon = (itemType) => {
+        switch (itemType) {
+            case 'folder':
+                return (
+                    <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H10l2 2h7.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>
+                    </svg>
+                );
+            case 'filtered_fax':
+            case 'original_fax':
+                return (
+                    <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+                        <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
+                        <path d="M11 14a2 2 0 1 0 2 2" />
+                        <path d="M11 10h1" />
+                    </svg>
+                );
+            case 'reply':
+                return (
+                    <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+                        <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
+                        <path d="M9 11h6" />
+                        <path d="M9 15h4" />
+                    </svg>
+                );
+            case 'file':
+            default:
+                return (
+                    <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M14 3v4a1 1 0 0 0 1 1h4" />
+                        <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" />
+                    </svg>
+                );
+        }
+    };
+
+    const getItemTypeName = (itemType) => {
+        switch (itemType) {
+            case 'folder':
+                return 'مجلد';
+            case 'filtered_fax':
+                return 'فاكس مفلتر';
+            case 'original_fax':
+                return 'فاكس أصلي';
+            case 'reply':
+                return 'رد';
+            case 'file':
+                return 'ملف';
+            default:
+                return itemType;
+        }
+    };
 
     return (
-        <div className="modal active" onClick={onClose}>
+        <div className="modal active" onClick={(e) => {
+            // Don't close if a nested modal is open
+            if (showFileModal || showFolderModal || showFaxModal) {
+                return;
+            }
+            onClose();
+        }}>
             <div className="modal-content" onClick={(e) => e.stopPropagation()}>
                 <div className="modal-header">
                     <h2>{list.name}</h2>
@@ -101,7 +162,11 @@ const ListItemsView = ({ list, onClose }) => {
                 </div>
 
                 <div className="modal-body">
-                    {validItems.length === 0 ? (
+                    {loading ? (
+                        <div className="loading-container">
+                            <p>جاري التحميل...</p>
+                        </div>
+                    ) : items.length === 0 ? (
                         <div className="list-content-empty">
                             <div className="empty-icon">
                                 <svg className="svg-icon-xl" viewBox="0 0 24 24" fill="currentColor">
@@ -113,25 +178,53 @@ const ListItemsView = ({ list, onClose }) => {
                             <span className="empty-hint">أضف فاكسات أو ردود إلى هذه القائمة</span>
                         </div>
                     ) : (
-                        <div className="list-items-container">
-                            {validItems.map((item, index) => (
-                                <div key={index} className="list-item">
-                                    <div className={`list-item-icon ${item.type}`}>
-                                        {item.data.icon}
-                                    </div>
-                                    <div className="list-item-info">
-                                        <div className="list-item-name">{item.data.name}</div>
-                                        <div className="list-item-type">{item.data.type}</div>
-                                    </div>
+                        <div className="list-items-cards-grid">
+                            {items.map((item) => (
+                                <div 
+                                    key={`${item.item_type}-${item.file_id}`} 
+                                    className={`list-item-card ${item.item_type}`}
+                                    onClick={() => handleItemClick(item)}
+                                >
                                     <button
-                                        className="btn-icon-small danger"
-                                        onClick={() => handleRemoveItem(item.type, item.itemId)}
-                                        title="إزالة"
+                                        className="list-item-remove-btn"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleRemoveItem(item);
+                                        }}
+                                        title="إزالة من القائمة"
                                     >
                                         <svg className="svg-icon-sm" viewBox="0 0 24 24" fill="currentColor">
                                             <path d="M6.707 5.293l5.293 5.292l5.293 -5.292a1 1 0 0 1 1.414 1.414l-5.292 5.293l5.292 5.293a1 1 0 0 1 -1.414 1.414l-5.293 -5.292l-5.293 5.292a1 1 0 1 1 -1.414 -1.414l5.292 -5.293l-5.292 -5.293a1 1 0 0 1 1.414 -1.414" />
                                         </svg>
                                     </button>
+
+                                    <div className="list-item-card-icon-container">
+                                        <div className={`list-item-card-icon ${item.item_type}`}>
+                                            {getItemIcon(item.item_type)}
+                                        </div>
+                                    </div>
+
+                                    <div className="list-item-card-content">
+                                        <div className="list-item-card-type-badge">
+                                            {getItemTypeName(item.item_type)}
+                                        </div>
+                                        <h3 className="list-item-card-name">{item.file_name}</h3>
+                                        {item.created_at && (
+                                            <div className="list-item-card-date">
+                                                {new Date(item.created_at).toLocaleDateString('ar-EG', { 
+                                                    day: 'numeric', 
+                                                    month: 'long',
+                                                    year: 'numeric'
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="list-item-card-hover-indicator">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                            <path d="M9 5l7 7l-7 7"/>
+                                        </svg>
+                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -144,6 +237,44 @@ const ListItemsView = ({ list, onClose }) => {
                     </button>
                 </div>
             </div>
+
+            {/* File Detail Modal */}
+            {showFileModal && selectedItem && (
+                <FileDetailModal
+                    file={selectedItem}
+                    onClose={() => {
+                        setShowFileModal(false);
+                        setSelectedItem(null);
+                    }}
+                    onUpdate={async () => {
+                        await loadItems();
+                    }}
+                />
+            )}
+
+            {/* Fax Detail Modal */}
+            {showFaxModal && selectedItem && (
+                <FaxDetailModal
+                    isOpen={showFaxModal}
+                    faxId={selectedItem.id}
+                    onClose={() => {
+                        setShowFaxModal(false);
+                        setSelectedItem(null);
+                    }}
+                />
+            )}
+
+            {/* Folder View Modal */}
+            {showFolderModal && selectedItem && (
+                <FolderViewModal
+                    isOpen={showFolderModal}
+                    onClose={() => {
+                        setShowFolderModal(false);
+                        setSelectedItem(null);
+                    }}
+                    folderId={selectedItem.file_id}
+                />
+            )}
         </div>
     );
 };

@@ -5,40 +5,62 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { dataAPI } from '../../services/electronAPI';
 import FaxDetailModal from '../faxes/FaxDetailModal';
+import filteredFaxesAPI from '../../services/filteredFaxesAPI';
+import originalFaxesAPI from '../../services/originalFaxesAPI';
+import remindersAPI from '../../services/remindersAPI';
+import filesAPI from '../../services/filesAPI';
 
 const ReminderDetailModal = ({ reminder, onClose, onEdit, onDelete, onToggle }) => {
     const [linkedFax, setLinkedFax] = useState(null);
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [showFaxModal, setShowFaxModal] = useState(false);
-    const [attachments, setAttachments] = useState(reminder.attachments || []);
+    const [attachments, setAttachments] = useState([]);
     const [showDeleteAttachmentConfirm, setShowDeleteAttachmentConfirm] = useState(false);
     const [attachmentToDelete, setAttachmentToDelete] = useState(null);
 
     useEffect(() => {
-        if (reminder.linkedFaxId) {
-            loadLinkedFax();
+        if (reminder.filtered_fax_id || reminder.filteredFaxId) {
+            loadLinkedFax(reminder.filtered_fax_id || reminder.filteredFaxId, 'filtered');
+        } else if (reminder.original_fax_id || reminder.originalFaxId) {
+            loadLinkedFax(reminder.original_fax_id || reminder.originalFaxId, 'original');
         }
-    }, [reminder.linkedFaxId]);
+        
+        // تحميل المرفقات من قاعدة البيانات
+        loadAttachments();
+    }, [reminder]);
 
-    useEffect(() => {
-        setAttachments(reminder.attachments || []);
-    }, [reminder.attachments]);
-
-    const loadLinkedFax = async () => {
+    const loadLinkedFax = async (faxId, type) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data && result.data.filteredFaxes) {
-                const fax = result.data.filteredFaxes.find(f => f.id === reminder.linkedFaxId);
-                setLinkedFax(fax);
+            if (type === 'filtered') {
+                const result = await filteredFaxesAPI.getById(faxId);
+                if (result.success && result.data) {
+                    setLinkedFax({ ...result.data, type: 'filtered' });
+                }
+            } else {
+                const result = await originalFaxesAPI.getById(faxId);
+                if (result.success && result.data) {
+                    setLinkedFax({ ...result.data, type: 'original' });
+                }
             }
         } catch (error) {
             console.error('Error loading linked fax:', error);
         }
     };
 
+    const loadAttachments = async () => {
+        try {
+            const result = await remindersAPI.getAttachments(reminder.id);
+            if (result.success && result.data) {
+                setAttachments(result.data);
+            }
+        } catch (error) {
+            console.error('Error loading attachments:', error);
+        }
+    };
+
     const formatDate = (dateString) => {
+        if (!dateString) return 'غير محدد';
         const date = new Date(dateString);
         return date.toLocaleDateString('ar-EG', {
             day: 'numeric',
@@ -73,24 +95,13 @@ const ReminderDetailModal = ({ reminder, onClose, onEdit, onDelete, onToggle }) 
         if (!attachmentToDelete) return;
 
         try {
-            // حذف المرفق من القائمة
-            const updatedAttachments = attachments.filter(att => att.id !== attachmentToDelete.id);
-            setAttachments(updatedAttachments);
-
-            // تحديث البيانات في الملف
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedReminders = result.data.reminders.map(r => {
-                    if (r.id === reminder.id) {
-                        return { ...r, attachments: updatedAttachments };
-                    }
-                    return r;
-                });
-
-                await dataAPI.saveData({
-                    ...result.data,
-                    reminders: updatedReminders
-                });
+            const result = await remindersAPI.removeAttachment(attachmentToDelete.id);
+            
+            if (result.success) {
+                // تحديث القائمة المحلية
+                setAttachments(attachments.filter(att => att.id !== attachmentToDelete.id));
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
 
             // إغلاق المودال وإعادة تعيين الحالة
@@ -98,6 +109,7 @@ const ReminderDetailModal = ({ reminder, onClose, onEdit, onDelete, onToggle }) 
             setAttachmentToDelete(null);
         } catch (error) {
             console.error('Error deleting attachment:', error);
+            alert('حدث خطأ أثناء حذف المرفق');
         }
     };
 
@@ -106,7 +118,7 @@ const ReminderDetailModal = ({ reminder, onClose, onEdit, onDelete, onToggle }) 
         setAttachmentToDelete(null);
     };
 
-    const handleAddAttachment = () => {
+    const handleAddAttachment = async () => {
         const input = document.createElement('input');
         input.type = 'file';
         input.accept = 'image/*,.pdf,.doc,.docx,.txt';
@@ -117,45 +129,30 @@ const ReminderDetailModal = ({ reminder, onClose, onEdit, onDelete, onToggle }) 
             if (files.length === 0) return;
 
             try {
-                const newAttachments = await Promise.all(
-                    files.map(file => {
-                        return new Promise((resolve, reject) => {
-                            const reader = new FileReader();
-                            reader.onload = (event) => {
-                                resolve({
-                                    id: Date.now() + Math.random(),
-                                    name: file.name,
-                                    size: file.size,
-                                    type: file.type,
-                                    data: event.target.result
-                                });
-                            };
-                            reader.onerror = reject;
-                            reader.readAsDataURL(file);
-                        });
-                    })
-                );
-
-                const updatedAttachments = [...attachments, ...newAttachments];
-                setAttachments(updatedAttachments);
-
-                // حفظ التحديث
-                const result = await dataAPI.loadData();
-                if (result.success && result.data) {
-                    const updatedReminders = result.data.reminders.map(r => {
-                        if (r.id === reminder.id) {
-                            return { ...r, attachments: updatedAttachments };
+                for (const file of files) {
+                    // حفظ الملف أولاً في جدول files
+                    const fileResult = await filesAPI.create({
+                        name: file.name,
+                        file_type: file.type,
+                        file_size: file.size
+                    });
+                    
+                    if (fileResult.success) {
+                        // ربط الملف بالتذكير
+                        const attachResult = await remindersAPI.addAttachment(
+                            reminder.id,
+                            fileResult.data.id
+                        );
+                        
+                        if (attachResult.success) {
+                            // تحديث القائمة المحلية
+                            loadAttachments();
                         }
-                        return r;
-                    });
-
-                    await dataAPI.saveData({
-                        ...result.data,
-                        reminders: updatedReminders
-                    });
+                    }
                 }
             } catch (error) {
                 console.error('Error adding attachments:', error);
+                alert('حدث خطأ أثناء إضافة المرفقات');
             }
         };
 
@@ -175,7 +172,7 @@ const ReminderDetailModal = ({ reminder, onClose, onEdit, onDelete, onToggle }) 
         setShowDeleteConfirm(false);
     };
 
-    const isActive = reminder.isActive !== undefined ? reminder.isActive : true;
+    const isActive = reminder.isActive !== undefined ? reminder.isActive : (reminder.is_active !== 0);
     const statusText = !isActive ? 'متوقف' : reminder.isExpired ? 'منتهي' : 'نشط';
 
     return (
@@ -240,22 +237,15 @@ const ReminderDetailModal = ({ reminder, onClose, onEdit, onDelete, onToggle }) 
                     {/* Dates Section */}
                     <section className="reminder-section">
                         <div className="reminder-section-head">
-                            <h3>مواعيد التذكير</h3>
-                            <span className="section-hint">الفترة المحددة للمتابعة</span>
+                            <h3>موعد التذكير</h3>
+                            <span className="section-hint">آخر موعد للمتابعة</span>
                         </div>
                         <div className="reminder-dates-grid">
                             <div className="reminder-date-card">
-                                <div className="reminder-date-icon">▦</div>
-                                <div>
-                                    <div className="reminder-date-label">تاريخ البدء</div>
-                                    <div className="reminder-date-value">{formatDate(reminder.startDate)}</div>
-                                </div>
-                            </div>
-                            <div className="reminder-date-card">
                                 <div className="reminder-date-icon">◷</div>
                                 <div>
-                                    <div className="reminder-date-label">تاريخ الانتهاء</div>
-                                    <div className="reminder-date-value">{formatDate(reminder.endDate)}</div>
+                                    <div className="reminder-date-label">موعد التذكير</div>
+                                    <div className="reminder-date-value">{formatDate(reminder.reminder_date || reminder.reminderDate)}</div>
                                 </div>
                             </div>
                         </div>
@@ -271,27 +261,33 @@ const ReminderDetailModal = ({ reminder, onClose, onEdit, onDelete, onToggle }) 
                                     </svg>
                                     الفاكس المرتبط
                                 </h3>
-                                <span className="section-hint">فاكس واحد مرتبط بهذا التذكير</span>
+                                <span className="section-hint">{linkedFax.type === 'filtered' ? 'فاكس مفلتر' : 'فاكس أصلي'} مرتبط بهذا التذكير</span>
                             </div>
                             <div className="reminder-linked-fax">
                                 <div className="linked-fax-paper">
-                                    <b>FAX {linkedFax.faxNumber}</b>
+                                    <b>FAX {linkedFax.fax_number || linkedFax.faxNumber}</b>
                                     <i></i>
                                     <i></i>
                                     <i></i>
                                 </div>
                                 <div className="linked-fax-copy">
                                     <div className="linked-fax-title">
-                                        فاكس {linkedFax.faxNumber}
-                                        <span className="fax-tag">فاكس مفلتر</span>
+                                        فاكس {linkedFax.fax_number || linkedFax.faxNumber}
+                                        <span className="fax-tag">{linkedFax.type === 'filtered' ? 'فاكس مفلتر' : 'فاكس أصلي'}</span>
                                     </div>
                                     <div className="linked-fax-meta">
-                                        عدد الصفحات: {linkedFax.pageIds?.length || 0} صفحة أساسية
-                                        {linkedFax.dependentPageIds?.length > 0 && 
-                                            ` + ${linkedFax.dependentPageIds.length} صفحة تابعة`
-                                        }
+                                        {linkedFax.type === 'filtered' ? (
+                                            <>
+                                                عدد الصفحات: {linkedFax.page_ids?.length || linkedFax.pageIds?.length || 0} صفحة أساسية
+                                                {(linkedFax.dependent_page_ids?.length || linkedFax.dependentPageIds?.length) > 0 && 
+                                                    ` + ${linkedFax.dependent_page_ids?.length || linkedFax.dependentPageIds?.length} صفحة تابعة`
+                                                }
+                                            </>
+                                        ) : (
+                                            <>العنوان: {linkedFax.title || 'بدون عنوان'}</>
+                                        )}
                                         <br/>
-                                        تاريخ الإضافة: {formatDate(linkedFax.createdDate || new Date())}
+                                        تاريخ الإضافة: {formatDate(linkedFax.created_at || linkedFax.createdDate || new Date())}
                                     </div>
                                 </div>
                                 <button 

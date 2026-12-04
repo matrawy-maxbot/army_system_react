@@ -1,10 +1,12 @@
 /**
  * FaxRepliesSection Component
  * قسم الردود على الفاكسات - عرض وإدارة الردود على الفاكسات المفلترة
+ * 
+ * التكامل الكامل مع Backend APIs عبر MainPageContext
  */
 
-import React, { useState } from 'react';
-import { useAppState } from '../../context/AppStateContext';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useMainPage } from '../../context/MainPageContext';
 import { useToast } from '../common/ToastContainer';
 import './FaxReplies.css';
 import SelectFaxModal from './SelectFaxModal';
@@ -14,9 +16,16 @@ import ReplyDetailModal from './ReplyDetailModal';
 import ConfirmDeleteModal from '../common/ConfirmDeleteModal';
 
 const FaxRepliesSection = () => {
-    const { appState, updateState } = useAppState();
+    const { 
+        filteredFaxes, 
+        replies,
+        createReply,
+        deleteReply,
+        loading
+    } = useMainPage();
     const toast = useToast();
     const [tempSelectedFaxId, setTempSelectedFaxId] = useState(null);
+    const [tempSelectedTemplate, setTempSelectedTemplate] = useState(null);
     const [showSelectFaxModal, setShowSelectFaxModal] = useState(false);
     const [showSelectTemplateModal, setShowSelectTemplateModal] = useState(false);
     const [showReplyDetail, setShowReplyDetail] = useState(false);
@@ -27,18 +36,31 @@ const FaxRepliesSection = () => {
     const [selectedReplies, setSelectedReplies] = useState(new Set());
     const [showDeleteMultipleModal, setShowDeleteMultipleModal] = useState(false);
 
-    const filteredFaxes = appState.filteredFaxes || [];
-    const replies = appState.faxReplies || [];
-
     // الحصول على جميع الردود مع معلومات الفاكس المرتبط
-    const allReplies = replies.map(reply => {
-        const fax = filteredFaxes.find(f => f.id === reply.faxId);
-        return {
-            ...reply,
-            faxName: fax?.name || 'فاكس محذوف',
-            faxNumber: fax?.faxNumber || '?'
-        };
-    });
+    const allReplies = useMemo(() => {
+        const result = (replies || []).map(reply => {
+            const fax = filteredFaxes.find(f => f.id === reply.filtered_fax_id);
+            return {
+                ...reply,
+                faxId: reply.filtered_fax_id, // For compatibility with ReplyCard
+                faxName: fax?.custom_name || fax?.name || 'فاكس محذوف',
+                faxNumber: fax?.page_number || '?'
+            };
+        });
+        console.log('🔄 useMemo: AllReplies recalculated:', result.map(r => ({ id: r.id, name: r.name, status: r.status })));
+        return result;
+    }, [replies, filteredFaxes]);
+
+    // Log للتأكد من تحديث البيانات
+    console.log('🎯 FaxRepliesSection render - AllReplies:', allReplies.map(r => ({ id: r.id, name: r.name, status: r.status })));
+    
+    useEffect(() => {
+        console.log('📋 Replies updated:', replies?.length, 'replies');
+        if (replies && replies.length > 0) {
+            console.log('📊 Reply statuses:', replies.map(r => ({ id: r.id, name: r.name, status: r.status })));
+        }
+        console.log('🎴 AllReplies for cards:', allReplies.map(r => ({ id: r.id, name: r.name, status: r.status })));
+    }, [replies, allReplies]);
 
     const handleAddReply = () => {
         // دائماً نفتح مودال اختيار الفاكس أولاً عند إضافة رد جديد
@@ -55,38 +77,34 @@ const FaxRepliesSection = () => {
         if (!tempSelectedFaxId) return;
 
         const selectedFax = filteredFaxes.find(f => f.id === tempSelectedFaxId);
-
-        // إنشاء رد جديد
-        const newReply = {
-            id: `reply-${Date.now()}`,
-            faxId: tempSelectedFaxId,
-            name: template ? `رد - ${template.name}` : 'مستند فارغ',
-            templateId: template?.id || null,
-            templateName: template?.name || null,
-            fileType: template?.fileType || 'docx',
-            status: 'draft', // draft, in_progress, completed
-            createdDate: new Date().toISOString(),
-            lastModified: new Date().toISOString(),
-            note: '',
-            isCreatedFromTemplate: template ? true : false,
-            createdFromTemplateId: template?.id || null,
-            createdFromTemplateName: template?.name || null
+        
+        setTempSelectedTemplate(template);
+        
+        // إنشاء رد جديد عبر Backend API
+        const replyName = template ? `رد - ${template.name}` : 'مستند فارغ';
+        const replyData = {
+            filtered_fax_id: tempSelectedFaxId,
+            file_id: null, // سيتم إضافته لاحقاً عند إنشاء الملف
+            name: replyName,
+            template_id: template?.id || null,
+            status: 'draft',
+            note: ''
         };
 
-        const updatedReplies = [...replies, newReply];
-        await updateState({ faxReplies: updatedReplies });
+        const result = await createReply(replyData);
 
-        setShowSelectTemplateModal(false);
-        setTempSelectedFaxId(null);
+        if (result.success) {
+            setShowSelectTemplateModal(false);
+            setTempSelectedFaxId(null);
+            setTempSelectedTemplate(null);
 
-        // في المرحلة النهائية، سيتم فتح الملف هنا
-        console.log('Reply created:', newReply);
-        
-        // عرض toast احترافي
-        toast.success(
-            `سيتم فتح الملف تلقائياً في المرحلة النهائية`,
-            `تم إنشاء الرد "${newReply.name}" بنجاح للفاكس "${selectedFax?.name}"`
-        );
+            toast.success(
+                `تم إنشاء الرد "${replyName}" بنجاح للفاكس "${selectedFax?.custom_name || selectedFax?.name}"`,
+                'تم إنشاء الرد'
+            );
+        } else {
+            toast.error(result.error || 'فشل إنشاء الرد', 'خطأ');
+        }
     };
 
     const handleReplyClick = (replyId) => {
@@ -103,17 +121,17 @@ const FaxRepliesSection = () => {
         if (!replyToDelete) return;
 
         setIsDeleting(true);
-        try {
-            const updatedReplies = replies.filter(r => r.id !== replyToDelete.id);
-            await updateState({ faxReplies: updatedReplies });
+        const result = await deleteReply(replyToDelete.id);
+        
+        if (result.success) {
+            toast.success('تم حذف الرد بنجاح', 'تم الحذف');
             setShowDeleteModal(false);
             setReplyToDelete(null);
-        } catch (error) {
-            console.error('Error deleting reply:', error);
-            toast.error('حدث خطأ أثناء حذف الرد', 'خطأ');
-        } finally {
-            setIsDeleting(false);
+        } else {
+            toast.error(result.error || 'فشل حذف الرد', 'خطأ');
         }
+        
+        setIsDeleting(false);
     };
 
     const toggleSelection = (replyId) => {
@@ -143,18 +161,29 @@ const FaxRepliesSection = () => {
         if (selectedReplies.size === 0) return;
 
         setIsDeleting(true);
-        try {
-            const updatedReplies = replies.filter(r => !selectedReplies.has(r.id));
-            await updateState({ faxReplies: updatedReplies });
-            setSelectedReplies(new Set());
-            setShowDeleteMultipleModal(false);
-            toast.success(`تم حذف ${selectedReplies.size} رد بنجاح`, 'تم الحذف');
-        } catch (error) {
-            console.error('Error deleting replies:', error);
-            toast.error('حدث خطأ أثناء حذف الردود', 'خطأ');
-        } finally {
-            setIsDeleting(false);
+        const replyIds = Array.from(selectedReplies);
+        let successCount = 0;
+        let failCount = 0;
+
+        for (const replyId of replyIds) {
+            const result = await deleteReply(replyId);
+            if (result.success) {
+                successCount++;
+            } else {
+                failCount++;
+            }
         }
+
+        if (successCount > 0) {
+            toast.success(`تم حذف ${successCount} رد بنجاح`, 'تم الحذف');
+        }
+        if (failCount > 0) {
+            toast.error(`فشل حذف ${failCount} رد`, 'خطأ');
+        }
+
+        setSelectedReplies(new Set());
+        setShowDeleteMultipleModal(false);
+        setIsDeleting(false);
     };
 
     return (
@@ -254,6 +283,7 @@ const FaxRepliesSection = () => {
                 onSelect={handleFaxSelected}
                 faxes={filteredFaxes}
                 selectedFaxId={tempSelectedFaxId}
+                existingReplies={replies}
             />
 
             {/* Modal اختيار القالب */}

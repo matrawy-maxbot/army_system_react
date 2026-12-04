@@ -2802,6 +2802,13 @@
     gap: 16px;
 }
 
+/* Single date input (full width) */
+.date-inputs-row-single {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+}
+
 .date-input-group {
     display: flex;
     flex-direction: column;
@@ -4502,3 +4509,40 @@
         font-size: 14px;
     }
 }
+
+/* ========== Fax Type Selector ========== */
+
+.fax-type-selector {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+    padding: 8px;
+    background: #f6f8fb;
+    border-radius: 10px;
+}
+
+.fax-type-btn {
+    flex: 1;
+    padding: 10px 16px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: #6b7c95;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.fax-type-btn:hover {
+    background: white;
+    color: #3478f6;
+}
+
+.fax-type-btn.active {
+    background: white;
+    border-color: #3478f6;
+    color: #3478f6;
+    box-shadow: 0 2px 8px rgba(52, 120, 246, 0.1);
+}
+

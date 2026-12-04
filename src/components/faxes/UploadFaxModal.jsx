@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
+import originalFaxesAPI from '../../services/originalFaxesAPI';
+import { useToast } from '../common/ToastContainer';
 
-const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
-    const [uploadType, setUploadType] = useState('mixed');
+const UploadFaxModal = ({ isOpen, onClose }) => {
     const [pdfFiles, setPdfFiles] = useState([]);
-    const [images, setImages] = useState([]);
-
-    React.useEffect(() => {
-        if (existingFax) {
-            setUploadType(existingFax.fileType === 'pdf' ? 'mixed' : 'mixed');
-        }
-    }, [existingFax]);
+    const [imageFiles, setImageFiles] = useState([]);
+    const [isUploading, setIsUploading] = useState(false);
+    const toast = useToast();
 
     const handlePdfSelect = (e) => {
         const files = Array.from(e.target.files);
@@ -19,10 +16,26 @@ const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
                 name: file.name,
                 size: file.size,
                 file: file,
-                preview: URL.createObjectURL(file),
+                type: 'pdf',
                 order: pdfFiles.length + index + 1
             }));
             setPdfFiles(prev => [...prev, ...newPdfs]);
+        }
+    };
+
+    const handleImageSelect = (e) => {
+        const files = Array.from(e.target.files);
+        if (files.length > 0) {
+            const newImages = files.map((file, index) => ({
+                id: Date.now() + index + 1000,
+                name: file.name,
+                size: file.size,
+                file: file,
+                type: 'image',
+                preview: URL.createObjectURL(file),
+                order: imageFiles.length + index + 1
+            }));
+            setImageFiles(prev => [...prev, ...newImages]);
         }
     };
 
@@ -33,42 +46,80 @@ const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
         })));
     };
 
-    const handleImagesSelect = (e) => {
-        const files = Array.from(e.target.files);
-        if (files.length > 0) {
-            const newImages = files.map((file, index) => ({
-                id: Date.now() + index,
-                name: file.name,
-                size: file.size,
-                file: file,
-                preview: URL.createObjectURL(file),
-                order: images.length + index + 1
-            }));
-            setImages(prev => [...prev, ...newImages]);
-        }
-    };
-
     const removeImage = (imageId) => {
-        setImages(prev => prev.filter(img => img.id !== imageId).map((img, idx) => ({
-            ...img,
-            order: idx + 1
-        })));
+        setImageFiles(prev => {
+            const removed = prev.find(img => img.id === imageId);
+            if (removed?.preview) {
+                URL.revokeObjectURL(removed.preview);
+            }
+            return prev.filter(img => img.id !== imageId).map((img, idx) => ({
+                ...img,
+                order: idx + 1
+            }));
+        });
     };
 
-    const handleSubmit = () => {
-        if (pdfFiles.length === 0 && images.length === 0) {
-            alert('الرجاء اختيار ملفات PDF أو صور على الأقل');
+    const handleSubmit = async () => {
+        const totalFiles = pdfFiles.length + imageFiles.length;
+        
+        if (totalFiles === 0) {
+            toast.error('الرجاء اختيار ملفات PDF أو صور', 'خطأ');
             return;
         }
 
-        onUpload({ type: 'mixed', pdfs: pdfFiles, images });
-        handleClose();
+        setIsUploading(true);
+
+        try {
+            console.log('[UploadFaxModal] Starting upload:', { pdfFiles: pdfFiles.length, imageFiles: imageFiles.length });
+            
+            // Create FormData with all files
+            const formData = new FormData();
+            
+            // Add all PDF files
+            pdfFiles.forEach(pdfFile => {
+                formData.append('files', pdfFile.file);
+            });
+            
+            // Add all image files
+            imageFiles.forEach(imageFile => {
+                formData.append('files', imageFile.file);
+            });
+            
+            // Add metadata
+            formData.append('name', `فاكس_${new Date().toLocaleDateString('ar-EG')}`);
+            formData.append('uploaded_at', new Date().toISOString());
+            
+            console.log('[UploadFaxModal] Uploading', totalFiles, 'files...');
+            
+            // Upload all files at once (they will be merged in backend)
+            const result = await originalFaxesAPI.uploadMultiple(formData);
+            console.log('[UploadFaxModal] Upload result:', result);
+
+            if (result.success) {
+                toast.success(`تم رفع ودمج ${totalFiles} ملف بنجاح`, 'نجح');
+                handleClose();
+            } else {
+                toast.error('فشل رفع الملفات: ' + result.error, 'خطأ');
+            }
+
+        } catch (error) {
+            console.error('[UploadFaxModal] Error uploading files:', error);
+            toast.error('حدث خطأ أثناء رفع الملفات', 'خطأ');
+        } finally {
+            setIsUploading(false);
+        }
     };
 
     const handleClose = () => {
+        // تنظيف preview URLs
+        imageFiles.forEach(img => {
+            if (img.preview) {
+                URL.revokeObjectURL(img.preview);
+            }
+        });
+        
         setPdfFiles([]);
-        setImages([]);
-        setUploadType('mixed');
+        setImageFiles([]);
         onClose();
     };
 
@@ -83,7 +134,6 @@ const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
     if (!isOpen) return null;
 
     const handleBackdropClick = (e) => {
-        // إغلاق المودال فقط عند الضغط على الخلفية وليس على المحتوى
         if (e.target.classList.contains('modal')) {
             handleClose();
         }
@@ -93,7 +143,7 @@ const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
         <div className="modal active" onClick={handleBackdropClick}>
             <div className="modal-content">
                 <div className="modal-header">
-                    <h2>{existingFax ? 'تغيير الفاكس الأصلي' : 'رفع الفاكس الأصلي'}</h2>
+                    <h2>رفع الفاكس الأصلي</h2>
                     <button className="btn-close" onClick={handleClose}>
                         <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M6.707 5.293l5.293 5.292l5.293 -5.292a1 1 0 0 1 1.414 1.414l-5.292 5.293l5.292 5.293a1 1 0 0 1 -1.414 1.414l-5.293 -5.292l-5.293 5.292a1 1 0 1 1 -1.414 -1.414l5.292 -5.293l-5.292 -5.293a1 1 0 0 1 1.414 -1.414"/>
@@ -102,7 +152,6 @@ const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
                 </div>
                 
                 <div className="modal-body">
-                    {/* قسم رفع ملفات PDF */}
                     <div className="upload-section">
                         <h3 className="upload-section-title">
                             <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor" style={{color: '#ef4444'}}>
@@ -111,20 +160,21 @@ const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
                             </svg>
                             ملفات PDF
                         </h3>
-                        <div className="upload-area" id="pdfUploadArea">
+                        <div className="upload-area">
                             <input 
                                 type="file" 
                                 id="pdfFileInput" 
-                                accept=".pdf" 
+                                accept=".pdf,.PDF" 
                                 multiple
                                 style={{ display: 'none' }}
                                 onChange={handlePdfSelect}
+                                disabled={isUploading}
                             />
                             {pdfFiles.length === 0 ? (
                                 <div 
-                                    className="upload-placeholder" 
-                                    id="pdfPlaceholder"
-                                    onClick={() => document.getElementById('pdfFileInput').click()}
+                                    className="upload-placeholder"
+                                    onClick={() => !isUploading && document.getElementById('pdfFileInput').click()}
+                                    style={{ cursor: isUploading ? 'not-allowed' : 'pointer' }}
                                 >
                                     <svg className="svg-icon-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                         <path d="M7 18a4.6 4.4 0 0 1 0 -9a5 4.5 0 0 1 11 2h1a3.5 3.5 0 0 1 0 7h-1"/>
@@ -136,7 +186,7 @@ const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
                                 </div>
                             ) : (
                                 <>
-                                    <div className="upload-preview" id="pdfPreview">
+                                    <div className="upload-preview">
                                         {pdfFiles.map((pdf) => (
                                             <div key={pdf.id} className="preview-file">
                                                 <svg className="svg-icon-lg" viewBox="0 0 24 24" fill="currentColor" style={{color: '#ef4444'}}>
@@ -147,7 +197,12 @@ const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
                                                     <h4>{pdf.name}</h4>
                                                     <small>{formatFileSize(pdf.size)}</small>
                                                 </div>
-                                                <button className="btn-icon-small" type="button" onClick={() => removePdf(pdf.id)}>
+                                                <button 
+                                                    className="btn-icon-small" 
+                                                    type="button" 
+                                                    onClick={() => removePdf(pdf.id)}
+                                                    disabled={isUploading}
+                                                >
                                                     <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
                                                         <path d="M6.707 5.293l5.293 5.292l5.293 -5.292a1 1 0 0 1 1.414 1.414l-5.292 5.293l5.292 5.293a1 1 0 0 1 -1.414 1.414l-5.293 -5.292l-5.293 5.292a1 1 0 1 1 -1.414 -1.414l5.292 -5.293l-5.292 -5.293a1 1 0 0 1 1.414 -1.414"/>
                                                     </svg>
@@ -158,6 +213,7 @@ const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
                                     <button 
                                         className="btn-add-more" 
                                         onClick={() => document.getElementById('pdfFileInput').click()}
+                                        disabled={isUploading}
                                     >
                                         <svg className="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                             <path d="M12 5l0 14"/>
@@ -170,58 +226,67 @@ const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
                         </div>
                     </div>
 
-                    {/* قسم رفع الصور */}
-                    <div className="upload-section">
+                    <div className="upload-section" style={{ marginTop: '24px' }}>
                         <h3 className="upload-section-title">
-                            <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor" style={{color: '#10b981'}}>
+                            <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor" style={{color: '#3b82f6'}}>
                                 <path d="M15 8h.01"/>
                                 <path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12z"/>
                                 <path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5"/>
                                 <path d="M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3"/>
                             </svg>
-                            صور
+                            صور الفاكس
                         </h3>
-                        <div className="upload-area" id="imagesUploadArea">
+                        <div className="upload-area">
                             <input 
                                 type="file" 
-                                id="imagesFileInput" 
-                                accept="image/*" 
+                                id="imageFileInput" 
+                                accept="image/*,.jpg,.jpeg,.png,.gif,.bmp,.webp" 
                                 multiple
                                 style={{ display: 'none' }}
-                                onChange={handleImagesSelect}
+                                onChange={handleImageSelect}
+                                disabled={isUploading}
                             />
-                            {images.length === 0 ? (
+                            {imageFiles.length === 0 ? (
                                 <div 
-                                    className="upload-placeholder" 
-                                    id="imagesPlaceholder"
-                                    onClick={() => document.getElementById('imagesFileInput').click()}
+                                    className="upload-placeholder"
+                                    onClick={() => !isUploading && document.getElementById('imageFileInput').click()}
+                                    style={{ cursor: isUploading ? 'not-allowed' : 'pointer' }}
                                 >
                                     <svg className="svg-icon-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                        <path d="M7 18a4.6 4.4 0 0 1 0 -9a5 4.5 0 0 1 11 2h1a3.5 3.5 0 0 1 0 7h-1"/>
-                                        <path d="M9 15l3 -3l3 3"/>
-                                        <path d="M12 12l0 9"/>
+                                        <path d="M15 8h.01"/>
+                                        <path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12z"/>
+                                        <path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5"/>
+                                        <path d="M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3"/>
                                     </svg>
-                                    <p>انقر لاختيار صور أو اسحبها هنا</p>
-                                    <small>يمكنك اختيار صورة واحدة أو عدة صور (JPG, PNG, ...)</small>
+                                    <p>انقر لاختيار الصور أو اسحبها هنا</p>
+                                    <small>يمكنك اختيار صورة واحدة أو عدة صور (JPG, PNG, GIF, etc.)</small>
                                 </div>
                             ) : (
                                 <>
-                                    <div className="upload-preview images-grid" id="imagesPreview">
-                                        {images.map((img) => (
-                                            <div key={img.id} className="image-preview-item">
-                                                <img src={img.preview} alt={img.name} />
-                                                <button className="remove-image-btn" onClick={() => removeImage(img.id)}>
-                                                    <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
-                                                        <path d="M6.707 5.293l5.293 5.292l5.293 -5.292a1 1 0 0 1 1.414 1.414l-5.292 5.293l5.292 5.293a1 1 0 0 1 -1.414 1.414l-5.293 -5.292l-5.293 5.292a1 1 0 1 1 -1.414 -1.414l5.292 -5.293l-5.292 -5.293a1 1 0 0 1 1.414 -1.414"/>
-                                                    </svg>
-                                                </button>
-                                                <div className="image-order">{img.order}</div>
+                                    <div className="upload-preview upload-preview-images">
+                                        {imageFiles.map((image) => (
+                                            <div key={image.id} className="preview-image">
+                                                <img src={image.preview} alt={image.name} />
+                                                <div className="preview-image-overlay">
+                                                    <span className="preview-image-name">{image.name}</span>
+                                                    <button 
+                                                        className="btn-icon-small" 
+                                                        type="button" 
+                                                        onClick={() => removeImage(image.id)}
+                                                        disabled={isUploading}
+                                                    >
+                                                        <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
+                                                            <path d="M6.707 5.293l5.293 5.292l5.293 -5.292a1 1 0 0 1 1.414 1.414l-5.292 5.293l5.292 5.293a1 1 0 0 1 -1.414 1.414l-5.293 -5.292l-5.293 5.292a1 1 0 1 1 -1.414 -1.414l5.292 -5.293l-5.292 -5.293a1 1 0 0 1 1.414 -1.414"/>
+                                                        </svg>
+                                                    </button>
+                                                </div>
                                             </div>
                                         ))}
                                     </div>
                                     <button 
                                         className="btn-add-more" 
-                                        onClick={() => document.getElementById('imagesFileInput').click()}
+                                        onClick={() => document.getElementById('imageFileInput').click()}
+                                        disabled={isUploading}
                                     >
                                         <svg className="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                             <path d="M12 5l0 14"/>
@@ -229,26 +294,41 @@ const UploadFaxModal = ({ isOpen, onClose, onUpload, existingFax }) => {
                                         </svg>
                                         إضافة المزيد من الصور
                                     </button>
-                                    <div className="images-merge-note" id="imagesMergeNote">
-                                        <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
-                                            <path d="M12 2c5.523 0 10 4.477 10 10a10 10 0 0 1 -19.995 .324l-.005 -.324l.004 -.28c.148 -5.393 4.566 -9.72 9.996 -9.72zm.01 13l-.127 .007a1 1 0 0 0 0 1.986l.117 .007l.127 -.007a1 1 0 0 0 0 -1.986l-.117 -.007zm-.01 -8a1 1 0 0 0 -.993 .883l-.007 .117v4l.007 .117a1 1 0 0 0 1.986 0l.007 -.117v-4l-.007 -.117a1 1 0 0 0 -.993 -.883z"/>
-                                        </svg>
-                                        <span>سيتم دمج <strong id="imagesCount">{images.length}</strong> صورة في ملف PDF بالترتيب المعروض</span>
-                                    </div>
                                 </>
                             )}
                         </div>
                     </div>
 
                     <div className="form-actions">
-                        <button type="button" className="btn-secondary" id="cancelUploadFax" onClick={handleClose}>
+                        <button 
+                            type="button" 
+                            className="btn-secondary" 
+                            onClick={handleClose}
+                            disabled={isUploading}
+                        >
                             إلغاء
                         </button>
-                        <button type="button" className="btn-success" id="confirmUploadFax" onClick={handleSubmit}>
-                            <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
-                                <path d="M18 15a1 1 0 0 1 .993 .883l.007 .117v2a3 3 0 0 1 -2.824 2.995l-.176 .005h-10a3 3 0 0 1 -2.995 -2.824l-.005 -.176v-2a1 1 0 0 1 1.993 -.117l.007 .117v2a1 1 0 0 0 .883 .993l.117 .007h10a1 1 0 0 0 .993 -.883l.007 -.117v-2a1 1 0 0 1 1 -1"/>
-                            </svg>
-                            رفع الفاكس
+                        <button 
+                            type="button" 
+                            className="btn-success" 
+                            onClick={handleSubmit}
+                            disabled={isUploading || (pdfFiles.length === 0 && imageFiles.length === 0)}
+                        >
+                            {isUploading ? (
+                                <>
+                                    <svg className="svg-icon spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                        <path d="M12 3a9 9 0 1 0 9 9"/>
+                                    </svg>
+                                    جاري الرفع...
+                                </>
+                            ) : (
+                                <>
+                                    <svg className="svg-icon" viewBox="0 0 24 24" fill="currentColor">
+                                        <path d="M18 15a1 1 0 0 1 .993 .883l.007 .117v2a3 3 0 0 1 -2.824 2.995l-.176 .005h-10a3 3 0 0 1 -2.995 -2.824l-.005 -.176v-2a1 1 0 0 1 1.993 -.117l.007 .117v2a1 1 0 0 0 .883 .993l.117 .007h10a1 1 0 0 0 .993 -.883l.007 -.117v-2a1 1 0 0 1 1 -1"/>
+                                    </svg>
+                                    رفع الفاكس ({pdfFiles.length + imageFiles.length} ملف)
+                                </>
+                            )}
                         </button>
                     </div>
                 </div>

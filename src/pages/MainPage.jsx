@@ -6,12 +6,24 @@
 
 import React, { useState } from 'react';
 import { useAppState } from '../context/AppStateContext';
+import { useMainPage } from '../context/MainPageContext';
 import DatePickerModal from '../components/common/DatePickerModal';
 import SearchResults from '../components/common/SearchResults';
+import SelectTemplateModal from '../components/faxes/SelectTemplateModal';
+import ReplyDetailModal from '../components/faxes/ReplyDetailModal';
+import ClonedFilesSection from '../components/main/MainClonedFilesSection';
 import './MainPage.css';
 
 const MainPage = ({ onUploadClick }) => {
     const { appState } = useAppState();
+    const {
+        originalFaxes,
+        filteredFaxes,
+        replies,
+        loading,
+        uploadOriginalFaxWithDialog,
+        getFilteredFaxWithReply
+    } = useMainPage();
     const [showModal, setShowModal] = useState(false);
     const [modalTitle, setModalTitle] = useState('');
     const [modalText, setModalText] = useState('');
@@ -21,6 +33,12 @@ const MainPage = ({ onUploadClick }) => {
     const [selectedDate, setSelectedDate] = useState(new Date());
     const [searchMode, setSearchMode] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
+    
+    // State for Reply Modals
+    const [showTemplateModal, setShowTemplateModal] = useState(false);
+    const [showReplyDetailModal, setShowReplyDetailModal] = useState(false);
+    const [selectedFaxForReply, setSelectedFaxForReply] = useState(null);
+    const [selectedReplyId, setSelectedReplyId] = useState(null);
 
     const showModalDialog = (title, text) => {
         setModalTitle(title);
@@ -34,8 +52,16 @@ const MainPage = ({ onUploadClick }) => {
         setTimeout(() => setShowToast(false), 2100);
     };
 
-    const handleUploadClick = () => {
-        showModalDialog('رفع فاكس أصلي', 'هذه معاينة للواجهة. اربط هذا الزر لاحقًا بنافذة اختيار ملف PDF.');
+    const handleUploadClick = async () => {
+        const result = await uploadOriginalFaxWithDialog();
+        
+        if (result.success) {
+            showToastMessage('تم رفع الفاكس الأصلي بنجاح');
+        } else if (result.canceled) {
+            // المستخدم ألغى العملية - لا تفعل شيء
+        } else {
+            showModalDialog('خطأ', result.error || 'فشل رفع الفاكس الأصلي');
+        }
     };
 
     const handleFilterClick = () => {
@@ -55,8 +81,24 @@ const MainPage = ({ onUploadClick }) => {
         showModalDialog(name, `تفاصيل ${name} — يمكنك هنا عرض الصفحات والمستندات المرتبطة به.`);
     };
 
-    const handleAddReplyClick = () => {
-        showModalDialog('إنشاء رد لهذا الفاكس', 'سيتم إنشاء مستند رد جديد مرتبط بفاكس 2.');
+    const handleAddReplyClick = (fax) => {
+        setSelectedFaxForReply(fax);
+        setShowTemplateModal(true);
+    };
+    
+    const handleTemplateSelect = (template) => {
+        setShowTemplateModal(false);
+        showToastMessage('تم إنشاء الرد بنجاح');
+    };
+    
+    const handleViewReplyClick = (replyId) => {
+        setSelectedReplyId(replyId);
+        setShowReplyDetailModal(true);
+    };
+    
+    const handleCloseReplyDetail = () => {
+        setShowReplyDetailModal(false);
+        setSelectedReplyId(null);
     };
 
     const handleDatePickerClick = () => {
@@ -201,7 +243,7 @@ const MainPage = ({ onUploadClick }) => {
                 <div className="section-head">
                     <div className="section-title">
                         <h2>الفاكسات</h2>
-                        <span>3 عناصر</span>
+                        <span>{originalFaxes.length + filteredFaxes.length} عناصر</span>
                     </div>
                     <div className="actions">
                         <button onClick={handleSelectClick}>تحديد</button>
@@ -209,108 +251,133 @@ const MainPage = ({ onUploadClick }) => {
                     </div>
                 </div>
                 <div className="fax-grid">
-                    {/* Original Fax Card */}
-                    <article 
-                        className="fax-card original" 
-                        data-name="الفاكس الأصلي"
-                        onClick={() => handleCardClick('الفاكس الأصلي')}
-                    >
-                        <div className="preview">
-                            <span className="tag">الملف المصدر</span>
-                            <div className="paper">
-                                <i></i>
-                                <i></i>
-                                <i></i>
-                                <i></i>
-                                <div className="stamp"></div>
-                                <i></i>
-                            </div>
-                        </div>
-                        <div className="card-body">
-                            <div className="card-title">
-                                <strong>الفاكس الأصلي</strong>
-                                <span className="source">المصدر</span>
-                            </div>
-                            <div className="meta">
-                                <span>PDF · 4 صفحات · 4 نوفمبر 2026</span>
-                            </div>
-                        </div>
-                    </article>
-
-                    {/* Fax 1 Card */}
-                    <article 
-                        className="fax-card" 
-                        data-name="فاكس 1"
-                        onClick={() => handleCardClick('فاكس 1')}
-                    >
-                        <div className="preview">
-                            <span className="tag">صفحات</span>
-                            <div className="paper">
-                                <i></i>
-                                <i></i>
-                                <i></i>
-                                <i></i>
-                                <div className="stamp"></div>
-                                <i></i>
-                            </div>
-                        </div>
-                        <div className="card-body">
-                            <div className="card-title">
-                                <strong>فاكس 1</strong>
-                                <span className="meta">4 نوفمبر</span>
-                            </div>
-                            <div className="meta">
-                                <span>صفحتان · فاكس مفلتر</span>
-                            </div>
-                            <div className="card-divider"></div>
-                            <div className="file-row">
-                                <div className="word-icon">W</div>
-                                <div className="file-info">
-                                    <strong>رد فاكس 1</strong>
-                                    <span>Word · مستند مرتبط</span>
+                    {/* Original Fax Cards */}
+                    {originalFaxes.map((originalFax) => (
+                        <article 
+                            key={`original-${originalFax.id}`}
+                            className="fax-card original" 
+                            data-name="الفاكس الأصلي"
+                            onClick={() => handleCardClick(originalFax.file_name || 'الفاكس الأصلي')}
+                        >
+                            <div className="preview">
+                                <span className="tag">الملف المصدر</span>
+                                <div className="paper">
+                                    <i></i>
+                                    <i></i>
+                                    <i></i>
+                                    <i></i>
+                                    <div className="stamp"></div>
+                                    <i></i>
                                 </div>
-                                <span className="status">مسودة</span>
                             </div>
-                        </div>
-                    </article>
+                            <div className="card-body">
+                                <div className="card-title">
+                                    <strong>{originalFax.file_name || 'الفاكس الأصلي'}</strong>
+                                    <span className="source">المصدر</span>
+                                </div>
+                                <div className="meta">
+                                    <span>
+                                        PDF · 
+                                        {originalFax.uploaded_at && ` ${new Date(originalFax.uploaded_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' })}`}
+                                    </span>
+                                </div>
+                            </div>
+                        </article>
+                    ))}
 
-                    {/* Fax 2 Card */}
-                    <article 
-                        className="fax-card" 
-                        data-name="فاكس 2"
-                        onClick={() => handleCardClick('فاكس 2')}
-                    >
-                        <div className="preview">
-                            <span className="tag">صفحات</span>
-                            <div className="paper">
-                                <i></i>
-                                <i></i>
-                                <i></i>
-                                <i></i>
-                                <div className="stamp"></div>
-                                <i></i>
+                    {/* Filtered Fax Cards */}
+                    {filteredFaxes.map((fax, index) => {
+                        const { reply } = getFilteredFaxWithReply(fax.id);
+                        const hasReply = reply !== null && reply !== undefined;
+                        
+                        return (
+                            <article 
+                                key={`filtered-${fax.id}`}
+                                className="fax-card" 
+                                data-name={fax.custom_name || `فاكس ${index + 1}`}
+                                onClick={() => handleCardClick(fax.custom_name || `فاكس ${index + 1}`)}
+                            >
+                                <div className="preview">
+                                    <span className="tag">صفحات</span>
+                                    <div className="paper">
+                                        <i></i>
+                                        <i></i>
+                                        <i></i>
+                                        <i></i>
+                                        <div className="stamp"></div>
+                                        <i></i>
+                                    </div>
+                                </div>
+                                <div className="card-body">
+                                    <div className="card-title">
+                                        <strong>{fax.custom_name || `فاكس ${index + 1}`}</strong>
+                                        <span className="meta">
+                                            {fax.created_at && new Date(fax.created_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' })}
+                                        </span>
+                                    </div>
+                                    <div className="meta">
+                                        <span>صفحة {fax.page_number} · فاكس مفلتر</span>
+                                    </div>
+                                    
+                                    {hasReply ? (
+                                        <>
+                                            <div className="card-divider"></div>
+                                            <div 
+                                                className="file-row"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    handleViewReplyClick(reply.id);
+                                                }}
+                                                style={{ cursor: 'pointer' }}
+                                            >
+                                                <div className="word-icon">W</div>
+                                                <div className="file-info">
+                                                    <strong>{reply.name || 'رد الفاكس'}</strong>
+                                                    <span>Word · {reply.status === 'draft' ? 'مسودة' : reply.status === 'in_progress' ? 'قيد التنفيذ' : 'مكتمل'}</span>
+                                                </div>
+                                                <span className="status">{reply.status === 'draft' ? 'مسودة' : reply.status === 'in_progress' ? 'قيد العمل' : 'مكتمل'}</span>
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <div className="card-divider"></div>
+                                            <button 
+                                                className="add-filter" 
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    handleAddReplyClick(fax);
+                                                }}
+                                            >
+                                                + إنشاء رد لهذا الفاكس
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
+                            </article>
+                        );
+                    })}
+                    
+                    {/* Loading State */}
+                    {loading && (
+                        <div className="fax-card loading-card">
+                            <div className="card-body">
+                                <span>جاري التحميل...</span>
                             </div>
                         </div>
-                        <div className="card-body">
-                            <div className="card-title">
-                                <strong>فاكس 2</strong>
-                                <span className="meta">4 نوفمبر</span>
-                            </div>
-                            <div className="meta">
-                                <span>صفحتان · فاكس مفلتر</span>
-                            </div>
-                            <div className="card-divider"></div>
+                    )}
+                    
+                    {/* Empty State */}
+                    {!loading && originalFaxes.length === 0 && filteredFaxes.length === 0 && (
+                        <div className="empty-state">
+                            <p>لا توجد فاكسات حالياً</p>
                             <button 
-                                className="add-filter" 
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleAddReplyClick();
-                                }}
+                                className="primary" 
+                                onClick={handleUploadClick}
                             >
-                                + إنشاء رد لهذا الفاكس
+                                + رفع فاكس أصلي
                             </button>
                         </div>
-                    </article>
+                    )}
                 </div>
             </section>
 
@@ -353,6 +420,10 @@ const MainPage = ({ onUploadClick }) => {
                 </div>
             </section>
 
+            {/* Cloned Files Section */}
+            {console.log('🟢 About to render ClonedFilesSection')}
+            <ClonedFilesSection />
+
             {/* Modal */}
             <div 
                 className={`modal-backdrop ${showModal ? 'show' : ''}`}
@@ -384,6 +455,29 @@ const MainPage = ({ onUploadClick }) => {
                 onSelectDate={handleDateSelect}
                 initialDate={selectedDate}
             />
+            
+            {/* Select Template Modal */}
+            {showTemplateModal && selectedFaxForReply && (
+                <SelectTemplateModal
+                    isOpen={showTemplateModal}
+                    onClose={() => {
+                        setShowTemplateModal(false);
+                        setSelectedFaxForReply(null);
+                    }}
+                    onSelect={handleTemplateSelect}
+                    fax={selectedFaxForReply}
+                    filteredFaxId={selectedFaxForReply.id}
+                />
+            )}
+            
+            {/* Reply Detail Modal */}
+            {showReplyDetailModal && selectedReplyId && (
+                <ReplyDetailModal
+                    isOpen={showReplyDetailModal}
+                    onClose={handleCloseReplyDetail}
+                    replyId={selectedReplyId}
+                />
+            )}
         </main>
     );
 };

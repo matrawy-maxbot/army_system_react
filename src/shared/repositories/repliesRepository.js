@@ -320,6 +320,26 @@ export default class RepliesRepository {
     if (!reply) return null;
 
     const attachments = this.getAttachments(replyId);
+    
+    // Get template info if template_id exists
+    let templateInfo = null;
+    if (reply.template_id) {
+      const template = this.db.prepare(`
+        SELECT t.id, t.name, f.extension, f.mime_type
+        FROM templates t
+        JOIN files f ON t.file_id = f.id
+        WHERE t.id = ?
+      `).get(reply.template_id);
+      
+      if (template) {
+        templateInfo = {
+          id: template.id,
+          name: template.name,
+          extension: template.extension,
+          mime_type: template.mime_type
+        };
+      }
+    }
 
     return {
       id: reply.id,
@@ -327,6 +347,8 @@ export default class RepliesRepository {
       status: reply.status,
       note: reply.note,
       template_id: reply.template_id,
+      template: templateInfo,
+      templateName: templateInfo?.name || null,
       filtered_fax_id: reply.filtered_fax_id,
       filtered_fax_name: reply.filtered_fax_name,
       original_fax_id: reply.original_fax_id,

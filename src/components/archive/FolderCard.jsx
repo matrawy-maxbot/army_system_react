@@ -4,15 +4,16 @@
  */
 
 import './FolderCard.css';
-import { useAppState } from '../../context/AppStateContext';
+import { useArchive } from '../../context/ArchiveContext';
 
 const FolderCard = ({ folder, onClick, onPinFolder }) => {
-  const { appState } = useAppState();
-  const filesCount = folder.files?.length || 0;
+  const { getCategoryById } = useArchive();
+  
+  const filesCount = folder.file_count || 0;
   
   // Find the category name for this folder
-  const category = appState.archiveCategories?.find(cat => cat.id === folder.categoryId);
-  const categoryName = category?.name || 'غير محدد';
+  const category = getCategoryById(folder.category_id);
+  const categoryName = category?.name || folder.categoryName || 'غير محدد';
   const folderPath = `${categoryName} / ${folder.name}`;
   
   const handlePinClick = (e) => {
@@ -37,12 +38,12 @@ const FolderCard = ({ folder, onClick, onPinFolder }) => {
           </svg>
         </div>
         <button 
-          className={`card-pin-button ${folder.isPinned ? 'pinned' : ''}`}
+          className={`card-pin-button ${folder.is_pinned ? 'pinned' : ''}`}
           onClick={handlePinClick}
-          aria-label={folder.isPinned ? 'إلغاء التثبيت' : 'تثبيت المجلد'}
-          title={folder.isPinned ? 'إلغاء التثبيت' : 'تثبيت في الشريط الجانبي'}
+          aria-label={folder.is_pinned ? 'إلغاء التثبيت' : 'تثبيت المجلد'}
+          title={folder.is_pinned ? 'إلغاء التثبيت' : 'تثبيت في الشريط الجانبي'}
         >
-          {folder.isPinned ? (
+          {folder.is_pinned ? (
             // أيقونة مثبت (Push Pin Filled)
             <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
               <path d="M15 4.5l-4 4l-4 1.5l-1.5 1.5l7 7l1.5 -1.5l1.5 -4l4 -4" />

@@ -3,21 +3,37 @@
  * نافذة تأكيد حذف الفاكس الأصلي
  */
 
-import { useState } from 'react';
-import { useAppState } from '../../context/AppStateContext';
-import { electronAPI } from '../../services';
+import { useState, useEffect } from 'react';
+import { useMainPage } from '../../context/MainPageContext';
 import Modal from '../common/Modal';
 import Button from '../common/Button';
 
-const DeleteFaxModal = ({ isOpen, onClose }) => {
-  const { appState, setAppState, saveData } = useAppState();
+const DeleteFaxModal = ({ isOpen, onClose, originalFaxId }) => {
+  const { deleteOriginalFax, getOriginalFax } = useMainPage();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [originalFax, setOriginalFax] = useState(null);
 
-  const originalFax = appState.originalFax;
+  // تحميل بيانات الفاكس عند فتح المودال
+  useEffect(() => {
+    if (isOpen && originalFaxId) {
+      loadOriginalFax();
+    }
+  }, [isOpen, originalFaxId]);
+
+  const loadOriginalFax = async () => {
+    try {
+      const result = await getOriginalFax(originalFaxId);
+      if (result.success) {
+        setOriginalFax(result.data);
+      }
+    } catch (err) {
+      console.error('Error loading original fax:', err);
+    }
+  };
 
   const handleDelete = async () => {
-    if (!originalFax) {
+    if (!originalFaxId) {
       setError('الفاكس غير موجود');
       return;
     }
@@ -26,41 +42,13 @@ const DeleteFaxModal = ({ isOpen, onClose }) => {
     setError('');
 
     try {
-      // حذف ملف الفاكس الأصلي من assets (إذا كان موجوداً)
-      if (originalFax.filePath && originalFax.filePath !== 'mock://merged-pdf') {
-        try {
-          await electronAPI.deleteFileFromAssets(originalFax.filePath);
-        } catch (err) {
-          console.warn('Could not delete fax file:', originalFax.fileName, err);
-        }
+      const result = await deleteOriginalFax(originalFaxId);
+      
+      if (result.success) {
+        handleClose();
+      } else {
+        setError(result.error || 'حدث خطأ أثناء حذف الفاكس');
       }
-
-      // حذف صور الفاكس (في حالة كان من نوع images)
-      if (originalFax.images && originalFax.images.length > 0) {
-        for (const imagePath of originalFax.images) {
-          try {
-            await electronAPI.deleteFileFromAssets(imagePath);
-          } catch (err) {
-            console.warn('Could not delete image:', imagePath, err);
-          }
-        }
-      }
-
-      // حذف الفاكس الأصلي وكل الصفحات والفاكسات المرتبطة به
-      const updatedState = {
-        ...appState,
-        originalFax: null,
-        faxPages: [],
-        faxes: [],
-        currentFilteringSession: {
-          isActive: false,
-          nextFaxNumber: 1
-        }
-      };
-
-      setAppState(updatedState);
-      await saveData();
-      handleClose();
     } catch (err) {
       console.error('Error deleting fax:', err);
       setError('حدث خطأ أثناء حذف الفاكس');
@@ -91,10 +79,10 @@ const DeleteFaxModal = ({ isOpen, onClose }) => {
           <path d="M12 2c5.523 0 10 4.477 10 10a10 10 0 0 1 -19.995 .324l-.005 -.324l.004 -.28c.148 -5.393 4.566 -9.72 9.996 -9.72zm.01 13l-.127 .007a1 1 0 0 0 0 1.986l.117 .007l.127 -.007a1 1 0 0 0 0 -1.986l-.117 -.007zm-.01 -8a1 1 0 0 0 -.993 .883l-.007 .117v4l.007 .117a1 1 0 0 0 1.986 0l.007 -.117v-4l-.007 -.117a1 1 0 0 0 -.993 -.883z"/>
         </svg>
         <p style={{ fontSize: '16px', color: '#92400e', textAlign: 'center', margin: 0 }}>
-          هل أنت متأكد من حذف الفاكس الأصلي "<strong>{originalFax.fileName}</strong>"؟
+          هل أنت متأكد من حذف الفاكس الأصلي "<strong>{originalFax.original_name || originalFax.name}</strong>"؟
         </p>
         <p style={{ fontSize: '14px', color: '#92400e', textAlign: 'center', margin: 0 }}>
-          يحتوي الفاكس على {originalFax.pageCount} صفحة
+          يحتوي الفاكس على {originalFax.page_count || 0} صفحة
         </p>
         <p style={{ fontSize: '13px', color: '#b45309', textAlign: 'center', margin: 0 }}>
           ملاحظة: حذف الفاكس الأصلي سيؤدي إلى حذف جميع الصفحات المفلترة والفاكسات المرتبطة به

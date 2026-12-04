@@ -14,6 +14,7 @@ import React from 'react';
 
 const ReminderCard = ({ reminder, onEdit, onToggle, onViewDetails }) => {
     const formatDate = (dateString) => {
+        if (!dateString) return 'غير محدد';
         const date = new Date(dateString);
         return date.toLocaleDateString('ar-EG', {
             day: 'numeric',
@@ -22,20 +23,23 @@ const ReminderCard = ({ reminder, onEdit, onToggle, onViewDetails }) => {
         });
     };
 
-    // التحقق من حالة التفعيل (افتراضيًا true للتذكيرات القديمة)
-    const isActive = reminder.isActive !== undefined ? reminder.isActive : true;
+    // استخدام الحقول من قاعدة البيانات
+    const isActive = reminder.isActive !== undefined 
+        ? reminder.isActive 
+        : Boolean(reminder.is_active);
+    const isExpired = reminder.isExpired || false;
 
     // تحديد حالة البطاقة بناءً على التفعيل والانتهاء
     const getCardStatus = () => {
         if (!isActive) return 'paused';
-        if (reminder.isExpired) return 'expired';
+        if (isExpired) return 'expired';
         return 'active';
     };
 
     // الحصول على نص البادج
     const getBadgeText = () => {
         if (!isActive) return 'متوقف';
-        if (reminder.isExpired) return 'منتهي';
+        if (isExpired) return 'منتهي';
         return 'نشط';
     };
 
@@ -58,7 +62,7 @@ const ReminderCard = ({ reminder, onEdit, onToggle, onViewDetails }) => {
                         className={`bell-icon ${isActive ? 'active' : 'inactive'}`}
                         onClick={(e) => {
                             e.stopPropagation();
-                            onToggle();
+                            onToggle(reminder.id);
                         }}
                         aria-label={isActive ? "إيقاف التنبيه" : "تفعيل التنبيه"}
                         title={isActive ? "إيقاف التنبيه" : "تفعيل التنبيه"}
@@ -137,34 +141,7 @@ const ReminderCard = ({ reminder, onEdit, onToggle, onViewDetails }) => {
 
             {/* Details Grid */}
             <div className="details-grid">
-                {/* Start Date */}
-                <div className="detail-item">
-                    <span className="detail-icon">
-                        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                            <rect 
-                                x="3.5" 
-                                y="5" 
-                                width="17" 
-                                height="16" 
-                                rx="2" 
-                                stroke="currentColor" 
-                                strokeWidth="1.8"
-                            />
-                            <path 
-                                d="M7 3v4M17 3v4M4 9h16" 
-                                stroke="currentColor" 
-                                strokeWidth="1.8" 
-                                strokeLinecap="round"
-                            />
-                        </svg>
-                    </span>
-                    <span className="detail-text">
-                        <span className="detail-label">تاريخ البدء</span>
-                        <span className="detail-value">{formatDate(reminder.startDate)}</span>
-                    </span>
-                </div>
-
-                {/* End Date */}
+                {/* Reminder Date */}
                 <div className="detail-item">
                     <span className="detail-icon">
                         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -184,8 +161,8 @@ const ReminderCard = ({ reminder, onEdit, onToggle, onViewDetails }) => {
                         </svg>
                     </span>
                     <span className="detail-text">
-                        <span className="detail-label">تاريخ الانتهاء</span>
-                        <span className="detail-value">{formatDate(reminder.endDate)}</span>
+                        <span className="detail-label">موعد التذكير</span>
+                        <span className="detail-value">{formatDate(reminder.reminder_date || reminder.reminderDate)}</span>
                     </span>
                 </div>
             </div>

@@ -4,27 +4,27 @@
  */
 
 import { useMemo } from 'react';
-import { useAppState } from '../../context/AppStateContext';
+import { useArchive } from '../../context/ArchiveContext';
 import ArchiveCategoryCard from './ArchiveCategoryCard';
 import './ArchiveGrid.css';
 
-const ArchiveGrid = ({ searchQuery, onAddFolder, onOpenFolder, onPinFolder }) => {
-  const { appState } = useAppState();
+const ArchiveGrid = ({ searchQuery, onAddFolder, onOpenFolder, onPinFolder, onEditCategory }) => {
+  const { categories } = useArchive();
 
   // Filter categories and folders based on search query
   const filteredCategories = useMemo(() => {
-    if (!appState.archiveCategories || appState.archiveCategories.length === 0) {
+    if (!categories || categories.length === 0) {
       return [];
     }
 
     if (!searchQuery || searchQuery.trim() === '') {
-      return appState.archiveCategories;
+      return categories;
     }
 
     const query = searchQuery.trim().toLowerCase();
 
     // Filter categories that have folders matching the search
-    return appState.archiveCategories
+    return categories
       .map(category => {
         const filteredFolders = (category.folders || []).filter(folder =>
           folder.name.toLowerCase().includes(query) ||
@@ -37,9 +37,9 @@ const ArchiveGrid = ({ searchQuery, onAddFolder, onOpenFolder, onPinFolder }) =>
         };
       })
       .filter(category => category.folders.length > 0); // Only show categories with matching folders
-  }, [appState.archiveCategories, searchQuery]);
+  }, [categories, searchQuery]);
 
-  if (!appState.archiveCategories || appState.archiveCategories.length === 0) {
+  if (!categories || categories.length === 0) {
     return (
       <div className="archive-empty">
         <div className="empty-icon">
@@ -79,6 +79,7 @@ const ArchiveGrid = ({ searchQuery, onAddFolder, onOpenFolder, onPinFolder }) =>
           onAddFolder={onAddFolder}
           onOpenFolder={onOpenFolder}
           onPinFolder={onPinFolder}
+          onEditCategory={onEditCategory}
         />
       ))}
     </div>

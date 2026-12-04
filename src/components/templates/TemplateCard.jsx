@@ -1,15 +1,17 @@
 import React from 'react';
 
 const TemplateCard = ({ template, onOpen, onEdit, onDelete }) => {
-    const getNormalizedType = () => {
-        const raw = (template.fileType || template.fileName?.split('.').pop() || 'DOCX').toUpperCase();
-        if (raw === 'WORD' || raw === 'DOC') return 'DOCX';
-        if (raw === 'EXCEL' || raw === 'XLS' || raw === 'CSV') return 'XLSX';
-        if (raw === 'POWERPOINT' || raw === 'PPT') return 'PPTX';
-        return raw;
+    // استخراج نوع الملف من extension الموجود في البيانات
+    const getFileType = () => {
+        const extension = template.extension?.toLowerCase() || '';
+        
+        if (extension === '.pdf') return 'PDF';
+        if (extension === '.docx') return 'DOCX';
+        
+        return 'FILE';
     };
 
-    const type = getNormalizedType();
+    const type = getFileType();
 
     // عرض صورة مصغرة إذا كانت موجودة، وإلا عرض no-preview
     const hasThumbnail = template.thumbnailPath || template.thumbnail;

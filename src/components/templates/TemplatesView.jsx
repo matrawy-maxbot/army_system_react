@@ -1,19 +1,24 @@
-import React, { useState, useEffect } from 'react';
-import { dataAPI } from '../../services/electronAPI';
+import React, { useState } from 'react';
+import { useTemplates } from '../../context/TemplatesContext';
 import TemplateCard from './TemplateCard';
 import AddTemplateModal from './AddTemplateModal';
 import ConfirmDeleteModal from '../common/ConfirmDeleteModal';
 import ReorderTemplatesModal from './ReorderTemplatesModal';
 import TemplateDetailModal from './TemplateDetailModal';
-
-const DEFAULT_TEMPLATES = [
-    { id: 1, name: 'نموذج عقد عمل', fileName: 'نموذج عقد عمل.docx', fileType: 'DOCX' },
-    { id: 2, name: 'جدول المصروفات', fileName: 'جدول المصروفات.xlsx', fileType: 'XLSX' },
-    { id: 3, name: 'التقرير الشهري', fileName: 'التقرير الشهري.pdf', fileType: 'PDF' }
-];
+import filesAPI from '../../services/filesAPI';
 
 const TemplatesView = () => {
-    const [templates, setTemplates] = useState([]);
+    const {
+        templates,
+        loading,
+        createTemplate,
+        updateTemplate,
+        deleteTemplate,
+        updateSortOrder,
+        getRepliesUsingTemplate,
+        cloneTemplate
+    } = useTemplates();
+
     const [showAddModal, setShowAddModal] = useState(false);
     const [renameModalOpen, setRenameModalOpen] = useState(false);
     const [templateBeingEdited, setTemplateBeingEdited] = useState(null);
@@ -24,57 +29,18 @@ const TemplatesView = () => {
     const [showDetailModal, setShowDetailModal] = useState(false);
     const [selectedTemplate, setSelectedTemplate] = useState(null);
 
-    useEffect(() => {
-        loadTemplates();
-    }, []);
-
-    const loadTemplates = async () => {
-        try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                if (Array.isArray(result.data.templates) && result.data.templates.length > 0) {
-                    // ترتيب القوالب حسب حقل order
-                    const sortedTemplates = (result.data.templates || []).sort((a, b) => {
-                        const orderA = a.order !== undefined ? a.order : 999999;
-                        const orderB = b.order !== undefined ? b.order : 999999;
-                        return orderA - orderB;
-                    });
-                    setTemplates(sortedTemplates);
-                } else if (!result.data.templates || result.data.templates.length === 0) {
-                    // Seed initial default templates
-                    setTemplates(DEFAULT_TEMPLATES);
-                    result.data.templates = DEFAULT_TEMPLATES;
-                    await dataAPI.saveData(result.data);
-                }
-            } else {
-                setTemplates(DEFAULT_TEMPLATES);
-            }
-        } catch (error) {
-            console.error('Error loading templates:', error);
-            setTemplates(DEFAULT_TEMPLATES);
-        }
-    };
-
     const handleAddTemplate = async (templateData) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                // حساب أعلى order موجود
-                const maxOrder = Math.max(0, ...(result.data.templates || []).map(t => t.order || 0));
-
-                const newTemplate = {
-                    id: Date.now(),
-                    ...templateData,
-                    createdAt: new Date().toISOString(),
-                    order: maxOrder + 1
-                };
-
-                const updatedTemplates = [...(result.data.templates || []), newTemplate];
-                result.data.templates = updatedTemplates;
-
-                await dataAPI.saveData(result.data);
-                setTemplates(updatedTemplates);
+            // إنشاء القالب باستخدام file_id الذي تم رفعه
+            const result = await createTemplate(
+                templateData.fileId,
+                templateData.name
+            );
+            
+            if (result.success) {
                 setShowAddModal(false);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error adding template:', error);
@@ -84,15 +50,10 @@ const TemplatesView = () => {
 
     const handleEditTemplate = async (templateId, newName) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedTemplates = (result.data.templates || []).map(t =>
-                    t.id === templateId ? { ...t, name: newName } : t
-                );
-
-                result.data.templates = updatedTemplates;
-                await dataAPI.saveData(result.data);
-                setTemplates(updatedTemplates);
+            const result = await updateTemplate(templateId, { name: newName });
+            
+            if (!result.success) {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error editing template:', error);
@@ -112,19 +73,29 @@ const TemplatesView = () => {
         if (!templateToDelete) return;
 
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedTemplates = (result.data.templates || []).filter(t => t.id !== templateToDelete.id);
-                result.data.templates = updatedTemplates;
+            // التحقق من استخدام القالب في ردود
+            const repliesResult = await getRepliesUsingTemplate(templateToDelete.id);
+            
+            if (repliesResult.success && repliesResult.data.count > 0) {
+                alert(
+                    `لا يمكن حذف القالب لأنه مستخدم في ${repliesResult.data.count} رد/ردود.\n` +
+                    'يجب حذف أو تغيير قالب الردود أولاً.'
+                );
+                setShowDeleteModal(false);
+                setTemplateToDelete(null);
+                return;
+            }
 
-                await dataAPI.saveData(result.data);
-                setTemplates(updatedTemplates);
-                
+            const result = await deleteTemplate(templateToDelete.id);
+            
+            if (result.success) {
                 // إغلاق modal التعديل إذا كان القالب المحذوف هو المفتوح
                 if (templateBeingEdited?.id === templateToDelete.id) {
                     setRenameModalOpen(false);
                     setTemplateBeingEdited(null);
                 }
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error deleting template:', error);
@@ -163,28 +134,84 @@ const TemplatesView = () => {
         handleCloseRenameModal();
     };
 
-    const handleOpenTemplate = (template) => {
+    const handleOpenTemplate = async (template) => {
         setSelectedTemplate(template);
         setShowDetailModal(true);
     };
 
-    const handleUseTemplate = (template) => {
-        alert('سيتم فتح القالب للاستخدام: ' + template.name);
-        // هنا يمكنك إضافة المنطق لفتح الملف باستخدام electronAPI
+    const handleUseTemplate = async (template) => {
+        try {
+            // استنساخ القالب إلى مجلد copies
+            const result = await cloneTemplate(template.id);
+            
+            if (result.success) {
+                const clonedFile = result.data.clonedFile;
+                
+                // الحصول على التاريخ الحالي
+                const now = new Date();
+                const year = now.getFullYear();
+                const month = String(now.getMonth() + 1).padStart(2, '0');
+                const day = String(now.getDate()).padStart(2, '0');
+                
+                console.log(`✅ تم استنساخ القالب "${template.name}" إلى: storage/copies/${year}/${month}/${day}/`);
+                console.log('معلومات الملف المنسوخ:', clonedFile);
+                
+                // إغلاق مودال التفاصيل
+                setShowDetailModal(false);
+                
+                // عرض رسالة نجاح
+                alert(
+                    `تم استنساخ القالب بنجاح!\n\n` +
+                    `القالب: ${template.name}\n` +
+                    `المسار: storage/copies/${year}/${month}/${day}/\n` +
+                    `اسم الملف: ${clonedFile.name}${clonedFile.extension}`
+                );
+                
+                // في وضع Electron، افتح الملف المنسوخ
+                if (filesAPI.isElectronMode()) {
+                    const openResult = await filesAPI.openFile(clonedFile.id);
+                    if (!openResult.success) {
+                        console.error('فشل فتح الملف المنسوخ:', openResult.error);
+                    }
+                }
+            } else {
+                alert('فشل استنساخ القالب: ' + result.error);
+            }
+        } catch (error) {
+            console.error('Error cloning template:', error);
+            alert('حدث خطأ أثناء استنساخ القالب');
+        }
     };
 
-    const handleDownloadTemplate = (template) => {
-        alert('سيتم تنزيل القالب: ' + template.name);
-        // هنا يمكنك إضافة المنطق لتنزيل الملف
+    const handleDownloadTemplate = async (template) => {
+        try {
+            if (filesAPI.isElectronMode()) {
+                // في وضع Electron، اعرض الملف في المجلد
+                const result = await filesAPI.showInFolder(template.file_id);
+                if (!result.success) {
+                    alert('فشل فتح مجلد الملف: ' + result.error);
+                }
+            } else {
+                alert('هذه الوظيفة متاحة فقط في وضع Electron');
+            }
+        } catch (error) {
+            console.error('Error showing template in folder:', error);
+            alert('حدث خطأ أثناء فتح مجلد القالب');
+        }
     };
 
     const handleSaveOrder = async (orderedTemplates) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                result.data.templates = orderedTemplates;
-                await dataAPI.saveData(result.data);
-                setTemplates(orderedTemplates);
+            // تحويل القوالب المرتبة إلى الصيغة المطلوبة
+            const templateOrders = orderedTemplates.map((template, index) => ({
+                id: template.id,
+                order: index
+            }));
+
+            const result = await updateSortOrder(templateOrders);
+            
+            if (!result.success) {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error saving templates order:', error);

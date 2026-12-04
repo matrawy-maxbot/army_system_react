@@ -370,6 +370,24 @@
     color: #2caa79;
     padding: 4px 6px;
     border-radius: 4px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* Status variants */
+.status-completed {
+    background: rgba(34, 197, 94, 0.15);
+    color: #16a34a;
+}
+
+.status-in_progress {
+    background: rgba(245, 158, 11, 0.15);
+    color: #d97706;
+}
+
+.status-draft {
+    background: rgba(148, 163, 184, 0.15);
+    color: #64748b;
 }
 
 .add-filter {
@@ -654,7 +672,7 @@
 /* Delete Button for Fax Cards */
 .fax-delete-btn {
     position: absolute;
-    top: 52px; /* Below star button (10px + 32px + 10px) */
+    top: 10px; /* Below star button (10px + 32px + 10px) */
     left: 10px;
     width: 32px;
     height: 32px;

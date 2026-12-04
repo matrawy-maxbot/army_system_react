@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
-import { dataAPI } from '../../services/electronAPI';
-import { useAppState } from '../../context/AppStateContext';
+import { useMainPage } from '../../context/MainPageContext';
 import FaxCard from './FaxCard';
 import FaxDetailModal from './FaxDetailModal';
 import ConfirmDeleteModal from '../common/ConfirmDeleteModal';
 import ConfirmPrintModal from '../common/ConfirmPrintModal';
 
 const FaxGrid = ({ onAddToLists }) => {
-    const { appState, setAppState } = useAppState();
+    const { filteredFaxes, deleteFilteredFax, loading, checkIfInList } = useMainPage();
     const [selectedFaxes, setSelectedFaxes] = useState(new Set());
     const [selectedFaxId, setSelectedFaxId] = useState(null);
     const [showDetailModal, setShowDetailModal] = useState(false);
@@ -17,9 +16,9 @@ const FaxGrid = ({ onAddToLists }) => {
     const [currentPrintFax, setCurrentPrintFax] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [isPrinting, setIsPrinting] = useState(false);
-    const filteredFaxes = appState.filteredFaxes || [];
+    const faxList = filteredFaxes || [];
 
-    if (filteredFaxes.length === 0) {
+    if (faxList.length === 0) {
         return null;
     }
 
@@ -34,7 +33,7 @@ const FaxGrid = ({ onAddToLists }) => {
     };
 
     const selectAll = () => {
-        setSelectedFaxes(new Set(filteredFaxes.map(f => f.id)));
+        setSelectedFaxes(new Set(faxList.map(f => f.id)));
     };
 
     const clearSelection = () => {
@@ -63,13 +62,26 @@ const FaxGrid = ({ onAddToLists }) => {
         setIsDeleting(true);
 
         try {
-            const updated = {
-                ...appState,
-                filteredFaxes: appState.filteredFaxes.filter(fax => !selectedFaxes.has(fax.id))
-            };
+            const faxIds = Array.from(selectedFaxes);
+            let successCount = 0;
+            let failCount = 0;
+
+            for (const faxId of faxIds) {
+                const result = await deleteFilteredFax(faxId);
+                if (result.success) {
+                    successCount++;
+                } else {
+                    failCount++;
+                }
+            }
+
+            if (successCount > 0) {
+                alert(`تم حذف ${successCount} فاكس بنجاح`);
+            }
+            if (failCount > 0) {
+                alert(`فشل حذف ${failCount} فاكس`);
+            }
             
-            setAppState(updated);
-            await dataAPI.saveData(updated);
             setSelectedFaxes(new Set());
             setShowDeleteModal(false);
         } catch (error) {
@@ -108,13 +120,10 @@ const FaxGrid = ({ onAddToLists }) => {
     };
 
     const deleteSingleFax = async (faxId) => {
-        const updated = {
-            ...appState,
-            filteredFaxes: appState.filteredFaxes.filter(fax => fax.id !== faxId)
-        };
-        
-        setAppState(updated);
-        await dataAPI.saveData(updated);
+        const result = await deleteFilteredFax(faxId);
+        if (!result.success) {
+            alert(result.error || 'فشل حذف الفاكس');
+        }
     };
 
     const handleFaxClick = (faxId) => {
@@ -164,7 +173,7 @@ const FaxGrid = ({ onAddToLists }) => {
     const getTotalPagesCount = () => {
         let total = 0;
         selectedFaxes.forEach(faxId => {
-            const fax = filteredFaxes.find(f => f.id === faxId);
+            const fax = faxList.find(f => f.id === faxId);
             if (fax) {
                 total += (fax.pageIds?.length || 0) + (fax.dependentPageIds?.length || 0);
             }
@@ -181,7 +190,7 @@ const FaxGrid = ({ onAddToLists }) => {
                             <path d="M9 3a1 1 0 0 1 .608 .206l.1 .087l2.706 2.707h6.586a3 3 0 0 1 2.995 2.824l.005 .176v8a3 3 0 0 1 -2.824 2.995l-.176 .005h-14a3 3 0 0 1 -2.995 -2.824l-.005 -.176v-11a3 3 0 0 1 2.824 -2.995l.176 -.005h4z"/>
                         </svg>
                         الفاكسات المفلترة
-                        <span className="faxes-count" id="faxesCount">({filteredFaxes.length})</span>
+                        <span className="faxes-count" id="faxesCount">({faxList.length})</span>
                     </h2>
                     <div className="faxes-header-actions">
                         {selectedFaxes.size === 0 ? (
@@ -222,11 +231,12 @@ const FaxGrid = ({ onAddToLists }) => {
                 </div>
 
                 <div className="faxes-grid" id="faxesGrid">
-                    {filteredFaxes.map(fax => (
+                    {faxList.map(fax => (
                         <FaxCard
                             key={fax.id}
                             fax={fax}
                             isSelected={selectedFaxes.has(fax.id)}
+                            isInList={checkIfInList(fax.id, 'fax')}
                             onSelect={toggleSelection}
                             onFavorite={() => toggleFavorite(fax)}
                             onClick={handleFaxClick}
@@ -252,6 +262,7 @@ const FaxGrid = ({ onAddToLists }) => {
                     isOpen={showDetailModal}
                     onClose={handleCloseDetail}
                     faxId={selectedFaxId}
+                    isInList={selectedFaxId ? checkIfInList(selectedFaxId, 'fax') : false}
                     onAddToLists={(fax) => onAddToLists({ type: 'fax', id: fax.id, faxNumber: fax.faxNumber, name: fax.name })}
                     onDelete={deleteSingleFax}
                 />

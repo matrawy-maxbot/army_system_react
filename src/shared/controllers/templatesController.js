@@ -6,11 +6,12 @@
  */
 
 export default class TemplatesController {
-  constructor(templatesRepository, filesRepository, repliesRepository, app = null) {
+  constructor(templatesRepository, filesRepository, repliesRepository, app = null, filesController = null) {
     this.templatesRepo = templatesRepository;
     this.filesRepo = filesRepository;
     this.repliesRepo = repliesRepository;
     this.app = app;
+    this.filesController = filesController; // For moving files to templates folder
   }
 
   /**
@@ -28,9 +29,10 @@ export default class TemplatesController {
    * @param {number} fileId - File ID (must be PDF or DOCX)
    * @param {string} name - Template name (must be unique)
    * @param {number} sortOrder - Optional sort order
+   * @param {boolean} moveFile - Whether to move file to templates folder
    * @returns {Promise<Object>} Created template
    */
-  async createTemplate(fileId, name, sortOrder = null) {
+  async createTemplate(fileId, name, sortOrder = null, moveFile = true) {
     try {
       // 1. Validate required parameters
       if (!fileId || !name) {
@@ -78,12 +80,26 @@ export default class TemplatesController {
         };
       }
 
-      // 6. Get next sort order if not provided
+      // 6. Move file to templates folder if requested and filesController is available
+      if (moveFile && this.filesController) {
+        try {
+          const moveResult = await this.filesController.moveFileToTemplatesFolder(fileId);
+          if (!moveResult.success) {
+            console.warn('Could not move file to templates folder:', moveResult.error);
+            // Don't fail template creation if move fails
+          }
+        } catch (error) {
+          console.warn('Error moving file to templates folder:', error);
+          // Don't fail template creation if move fails
+        }
+      }
+
+      // 7. Get next sort order if not provided
       if (sortOrder === null || sortOrder === undefined) {
         sortOrder = this.templatesRepo.getNextSortOrder();
       }
 
-      // 7. Create template record
+      // 8. Create template record
       const template = this.templatesRepo.create(fileId, name, sortOrder);
 
       return {
@@ -319,6 +335,73 @@ export default class TemplatesController {
         }
       };
     } catch (error) {
+      return {
+        success: false,
+        error: error.message
+      };
+    }
+  }
+
+  /**
+   * Clone a template file to copies folder
+   * Creates a copy in storage/copies/[year]/[month]/[day]/
+   * @param {number} templateId - Template ID
+   * @returns {Promise<Object>} Cloned file information
+   */
+  async cloneTemplate(templateId) {
+    try {
+      // 1. Check if template exists
+      const template = this.templatesRepo.getById(templateId);
+      if (!template) {
+        return {
+          success: false,
+          error: 'Template not found'
+        };
+      }
+
+      // 2. Get the template's file
+      const file = this.filesRepo.getById(template.file_id);
+      if (!file) {
+        return {
+          success: false,
+          error: 'Template file not found'
+        };
+      }
+
+      // 3. Check if filesController is available
+      if (!this.filesController) {
+        return {
+          success: false,
+          error: 'Files controller not available'
+        };
+      }
+
+      // 4. Clone the file (this will create a copy in storage/copies/[year]/[month]/[day]/)
+      const cloneResult = await this.filesController.cloneFile(template.file_id, {
+        name: template.name,
+        folder_id: null // Template clones go to copies folder without folder assignment
+      });
+
+      if (!cloneResult.success) {
+        return {
+          success: false,
+          error: cloneResult.error
+        };
+      }
+
+      // 5. Return success with cloned file info
+      return {
+        success: true,
+        data: {
+          template: {
+            id: template.id,
+            name: template.name
+          },
+          clonedFile: cloneResult.data
+        }
+      };
+    } catch (error) {
+      console.error('Error cloning template:', error);
       return {
         success: false,
         error: error.message

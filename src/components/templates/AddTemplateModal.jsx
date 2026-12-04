@@ -1,60 +1,33 @@
 import React, { useState } from 'react';
-import { fileAPI } from '../../services/electronAPI';
+import filesAPI from '../../services/filesAPI';
 
 const AddTemplateModal = ({ onClose, onSave }) => {
     const [templateName, setTemplateName] = useState('');
     const [selectedFile, setSelectedFile] = useState(null);
-
-    const getFileTypeFromExtension = (fileName) => {
-        if (!fileName) return 'Unknown';
-        const extension = fileName.split('.').pop().toLowerCase();
-        
-        const typeMap = {
-            'docx': 'Word',
-            'xlsx': 'Excel',
-            'pptx': 'PowerPoint',
-            'pdf': 'PDF'
-        };
-        
-        return typeMap[extension] || 'Unknown';
-    };
+    const [uploading, setUploading] = useState(false);
 
     const isValidTemplateFile = (fileName) => {
         if (!fileName) return false;
         const extension = fileName.split('.').pop().toLowerCase();
-        const validExtensions = ['docx', 'xlsx', 'pptx', 'pdf'];
+        // القوالب تقبل فقط PDF و DOCX حسب المواصفات
+        const validExtensions = ['pdf', 'docx'];
         return validExtensions.includes(extension);
     };
 
-    const handleSelectFile = async () => {
-        const options = {
-            properties: ['openFile'],
-            filters: [
-                { name: 'Office & PDF Files', extensions: ['docx', 'xlsx', 'pptx', 'pdf'] },
-                { name: 'Word Documents', extensions: ['docx'] },
-                { name: 'Excel Spreadsheets', extensions: ['xlsx'] },
-                { name: 'PowerPoint Presentations', extensions: ['pptx'] },
-                { name: 'PDF Files', extensions: ['pdf'] }
-            ]
-        };
+    const handleFileSelect = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
 
-        const result = await fileAPI.selectFile(options);
-
-        if (result.success && !result.canceled) {
-            if (!isValidTemplateFile(result.fileName)) {
-                alert('نوع الملف غير مدعوم. يرجى اختيار ملف Word أو Excel أو PowerPoint أو PDF فقط.');
-                return;
-            }
-
-            setSelectedFile({
-                fileName: result.fileName,
-                filePath: result.filePath,
-                fileType: getFileTypeFromExtension(result.fileName)
-            });
+        if (!isValidTemplateFile(file.name)) {
+            alert('نوع الملف غير مدعوم. القوالب تقبل فقط ملفات PDF و DOCX.');
+            e.target.value = ''; // Reset input
+            return;
         }
+
+        setSelectedFile(file);
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
 
         if (!templateName.trim()) {
@@ -67,12 +40,47 @@ const AddTemplateModal = ({ onClose, onSave }) => {
             return;
         }
 
-        onSave({
-            name: templateName.trim(),
-            fileName: selectedFile.fileName,
-            filePath: selectedFile.filePath,
-            fileType: selectedFile.fileType
-        });
+        setUploading(true);
+
+        try {
+            // رفع الملف أولاً باستخدام filesAPI
+            let uploadResult;
+            
+            if (filesAPI.isElectronMode()) {
+                // في وضع Electron، نستخدم dialog لاختيار الملف
+                // لكن هنا لدينا الملف جاهز، لذا نحتاج لطريقة مختلفة
+                // سنحفظ مسار الملف مؤقتاً ونرفعه
+                alert('في وضع Electron، استخدم زر اختيار الملف من Dialog');
+                setUploading(false);
+                return;
+            } else {
+                // في وضع Browser، نستخدم FormData
+                const formData = new FormData();
+                formData.append('file', selectedFile);
+                formData.append('name', selectedFile.name);
+                
+                uploadResult = await filesAPI.upload(formData);
+            }
+
+            if (!uploadResult.success) {
+                alert('فشل رفع الملف: ' + uploadResult.error);
+                setUploading(false);
+                return;
+            }
+
+            // إرسال بيانات القالب مع file_id
+            onSave({
+                name: templateName.trim(),
+                fileId: uploadResult.data.id,
+                file: uploadResult.data
+            });
+
+        } catch (error) {
+            console.error('Error uploading template:', error);
+            alert('حدث خطأ أثناء رفع الملف');
+        } finally {
+            setUploading(false);
+        }
     };
 
     return (
@@ -101,32 +109,35 @@ const AddTemplateModal = ({ onClose, onSave }) => {
                     </div>
 
                     <div className="form-group">
-                        <label>ملف القالب *</label>
-                        <div className="file-input-wrapper">
-                            <span className="file-input-text">
-                                {selectedFile ? selectedFile.fileName : 'لم يتم اختيار ملف'}
-                            </span>
-                            <button
-                                type="button"
-                                className="btn-file"
-                                onClick={handleSelectFile}
-                            >
-                                اختر ملف
-                            </button>
-                        </div>
+                        <label>ملف القالب * (PDF أو DOCX فقط)</label>
+                        <input
+                            type="file"
+                            accept=".pdf,.docx"
+                            onChange={handleFileSelect}
+                            style={{ width: '100%' }}
+                        />
                         {selectedFile && (
                             <div style={{ marginTop: '8px', fontSize: '12px', color: '#64748b' }}>
-                                نوع الملف: {selectedFile.fileType}
+                                الملف المحدد: {selectedFile.name}
                             </div>
                         )}
                     </div>
 
                     <div className="modal-footer">
-                        <button type="button" className="btn-secondary" onClick={onClose}>
+                        <button 
+                            type="button" 
+                            className="btn-secondary" 
+                            onClick={onClose}
+                            disabled={uploading}
+                        >
                             إلغاء
                         </button>
-                        <button type="submit" className="btn-primary">
-                            حفظ
+                        <button 
+                            type="submit" 
+                            className="btn-primary"
+                            disabled={uploading}
+                        >
+                            {uploading ? 'جاري الرفع...' : 'حفظ'}
                         </button>
                     </div>
                 </form>

@@ -39,19 +39,18 @@ const ReorderTemplatesModal = ({ templates, onClose, onSave }) => {
         onClose();
     };
 
-    const getNormalizedType = (template) => {
-        const raw = (template.fileType || template.fileName?.split('.').pop() || 'DOCX').toUpperCase();
-        if (raw === 'WORD' || raw === 'DOC') return 'DOCX';
-        if (raw === 'EXCEL' || raw === 'XLS' || raw === 'CSV') return 'XLSX';
-        if (raw === 'POWERPOINT' || raw === 'PPT') return 'PPTX';
-        return raw;
+    const getFileType = (template) => {
+        const extension = template.extension?.toLowerCase() || '';
+        
+        if (extension === '.pdf') return 'PDF';
+        if (extension === '.docx') return 'DOCX';
+        
+        return 'FILE';
     };
 
     const getTypeColor = (type) => {
         switch(type) {
             case 'DOCX': return '#2563eb';
-            case 'XLSX': return '#16a34a';
-            case 'PPTX': return '#dc2626';
             case 'PDF': return '#ea580c';
             default: return '#6366f1';
         }
@@ -87,7 +86,7 @@ const ReorderTemplatesModal = ({ templates, onClose, onSave }) => {
                 {/* List Items */}
                 <div className="reorder-list">
                     {orderedTemplates.map((template, index) => {
-                        const type = getNormalizedType(template);
+                        const type = getFileType(template);
                         const typeColor = getTypeColor(type);
                         
                         return (
@@ -131,7 +130,7 @@ const ReorderTemplatesModal = ({ templates, onClose, onSave }) => {
                                             </span>
                                         </span>
                                         <span className="item-count">
-                                            {template.fileName || 'ملف قالب'}
+                                            {template.file_name || 'ملف قالب'}
                                         </span>
                                     </div>
                                 </div>

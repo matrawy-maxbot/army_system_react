@@ -62,6 +62,68 @@ export default function createListsRoutes(listsController) {
   });
 
   /**
+   * PUT /api/lists/sort-order
+   * Update sort order for multiple lists
+   * Body: [{ id, order }, ...]
+   * MUST BE BEFORE /:id routes
+   */
+  router.put('/sort-order', async (req, res) => {
+    try {
+      if (!Array.isArray(req.body)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Body must be an array of { id, order } objects'
+        });
+      }
+
+      const result = await listsController.updateSortOrder(req.body);
+
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: error.message
+      });
+    }
+  });
+
+  /**
+   * GET /api/lists/item-lists
+   * Get all lists containing a specific item
+   * Query params: item_type, file_id
+   * MUST BE BEFORE /:id routes
+   */
+  router.get('/item-lists', async (req, res) => {
+    try {
+      const { item_type, file_id } = req.query;
+
+      if (!item_type || !file_id) {
+        return res.status(400).json({
+          success: false,
+          error: 'item_type and file_id query parameters are required'
+        });
+      }
+
+      const result = await listsController.getItemLists(item_type, parseInt(file_id));
+
+      if (!result.success) {
+        return res.status(400).json(result);
+      }
+
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: error.message
+      });
+    }
+  });
+
+  /**
    * GET /api/lists/:id
    * Get list by ID
    */
@@ -168,35 +230,6 @@ export default function createListsRoutes(listsController) {
       }
 
       const result = await listsController.deleteList(id);
-
-      if (!result.success) {
-        return res.status(400).json(result);
-      }
-
-      res.json(result);
-    } catch (error) {
-      res.status(500).json({
-        success: false,
-        error: error.message
-      });
-    }
-  });
-
-  /**
-   * PUT /api/lists/sort-order
-   * Update sort order for multiple lists
-   * Body: [{ id, order }, ...]
-   */
-  router.put('/sort-order', async (req, res) => {
-    try {
-      if (!Array.isArray(req.body)) {
-        return res.status(400).json({
-          success: false,
-          error: 'Body must be an array of { id, order } objects'
-        });
-      }
-
-      const result = await listsController.updateSortOrder(req.body);
 
       if (!result.success) {
         return res.status(400).json(result);
@@ -377,37 +410,6 @@ export default function createListsRoutes(listsController) {
       }
 
       const result = await listsController.clearList(listId);
-
-      if (!result.success) {
-        return res.status(400).json(result);
-      }
-
-      res.json(result);
-    } catch (error) {
-      res.status(500).json({
-        success: false,
-        error: error.message
-      });
-    }
-  });
-
-  /**
-   * GET /api/lists/item-lists
-   * Get all lists containing a specific item
-   * Query params: item_type, file_id
-   */
-  router.get('/item-lists', async (req, res) => {
-    try {
-      const { item_type, file_id } = req.query;
-
-      if (!item_type || !file_id) {
-        return res.status(400).json({
-          success: false,
-          error: 'item_type and file_id query parameters are required'
-        });
-      }
-
-      const result = await listsController.getItemLists(item_type, parseInt(file_id));
 
       if (!result.success) {
         return res.status(400).json(result);

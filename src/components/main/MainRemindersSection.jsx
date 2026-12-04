@@ -10,71 +10,96 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { dataAPI } from '../../services/electronAPI';
 import { useAppState } from '../../context/AppStateContext';
+import { useReminders } from '../../context/RemindersContext';
 import AddReminderModal from '../reminders/AddReminderModal';
 import ReminderDetailModal from '../reminders/ReminderDetailModal';
 import EditReminderModal from '../reminders/EditReminderModal';
+import filesAPI from '../../services/filesAPI';
 
 const MainRemindersSection = () => {
-    const [reminders, setReminders] = useState([]);
+    const { 
+        reminders: allReminders,
+        createReminder,
+        updateReminder,
+        toggleReminder,
+        deleteReminder,
+        addAttachment,
+        getByFilteredFax
+    } = useReminders();
+    
+    const [displayReminders, setDisplayReminders] = useState([]);
     const [showAddModal, setShowAddModal] = useState(false);
     const [viewingReminder, setViewingReminder] = useState(null);
     const [editingReminder, setEditingReminder] = useState(null);
     const { appState } = useAppState();
 
     useEffect(() => {
-        loadReminders();
-    }, [appState.filteredFaxes]); // إعادة التحميل عند تغيير الفاكسات المفلترة
+        filterReminders();
+    }, [allReminders]); // إعادة التحميل عند تغيير التذكيرات
 
-    const loadReminders = async () => {
-        try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data && result.data.reminders) {
-                // الحصول على IDs الفاكسات المفلترة الحالية
-                const filteredFaxIds = appState.filteredFaxes 
-                    ? appState.filteredFaxes.map(fax => fax.id)
-                    : [];
+    const filterReminders = () => {
+        // الحصول على تاريخ اليوم
+        const today = new Date();
+        const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-                // فلترة التذكيرات لتظهر فقط التي لها علاقة بالفاكسات المعروضة
-                const relatedReminders = result.data.reminders.filter(reminder => {
-                    // إذا كان التذكير مربوط بفاكس
-                    if (reminder.linkedFaxId) {
-                        return filteredFaxIds.includes(reminder.linkedFaxId);
-                    }
-                    // إذا لم يكن مربوط بفاكس، لا نعرضه في الصفحة الرئيسية
-                    return false;
-                });
+        // فلترة التذكيرات التي تم إنشاؤها اليوم
+        const todayReminders = allReminders.filter(reminder => {
+            if (!reminder.created_at) return false;
+            
+            // استخراج تاريخ الإنشاء
+            const createdDate = new Date(reminder.created_at);
+            const createdStr = `${createdDate.getFullYear()}-${String(createdDate.getMonth() + 1).padStart(2, '0')}-${String(createdDate.getDate()).padStart(2, '0')}`;
+            
+            return createdStr === todayStr;
+        });
 
-                // ترتيب التذكيرات (الأحدث أولاً) وأخذ أول 10
-                const sortedReminders = relatedReminders
-                    .sort((a, b) => new Date(b.id) - new Date(a.id))
-                    .slice(0, 10);
-
-                setReminders(sortedReminders);
-            }
-        } catch (error) {
-            console.error('Error loading reminders:', error);
-        }
+        // ترتيب حسب الأحدث أولاً وأخذ أول 10
+        const sortedReminders = todayReminders.sort((a, b) => {
+            return new Date(b.created_at) - new Date(a.created_at);
+        });
+        
+        const topReminders = sortedReminders.slice(0, 10);
+        setDisplayReminders(topReminders);
     };
 
     const handleAddReminder = async (reminderData) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const newReminder = {
-                    id: Date.now(),
-                    ...reminderData,
-                    isExpired: false,
-                    isActive: true
-                };
+            const data = {
+                title: reminderData.title,
+                description: reminderData.description || null,
+                reminder_date: reminderData.reminderDate,
+                original_fax_id: reminderData.linkedOriginalFaxId || null,
+                filtered_fax_id: reminderData.linkedFilteredFaxId || null,
+                is_active: true
+            };
 
-                const updatedReminders = [...(result.data.reminders || []), newReminder];
-                result.data.reminders = updatedReminders;
-
-                await dataAPI.saveData(result.data);
-                loadReminders();
+            const result = await createReminder(data);
+            
+            if (result.success) {
+                // إضافة المرفقات إذا وجدت
+                if (reminderData.attachments && reminderData.attachments.length > 0) {
+                    for (const attachment of reminderData.attachments) {
+                        // حفظ الملف أولاً
+                        const fileResult = await filesAPI.create({
+                            name: attachment.name,
+                            file_type: attachment.type,
+                            file_size: attachment.size
+                        });
+                        
+                        if (fileResult.success) {
+                            // ربط الملف بالتذكير
+                            await addAttachment(
+                                result.data.id,
+                                fileResult.data.id
+                            );
+                        }
+                    }
+                }
+                
                 setShowAddModal(false);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error adding reminder:', error);
@@ -84,16 +109,20 @@ const MainRemindersSection = () => {
 
     const handleEditReminder = async (reminderData) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedReminders = result.data.reminders.map(r =>
-                    r.id === editingReminder.id ? { ...r, ...reminderData } : r
-                );
+            const data = {
+                title: reminderData.title,
+                description: reminderData.description || null,
+                reminder_date: reminderData.reminderDate,
+                original_fax_id: reminderData.linkedOriginalFaxId || null,
+                filtered_fax_id: reminderData.linkedFilteredFaxId || null
+            };
 
-                result.data.reminders = updatedReminders;
-                await dataAPI.saveData(result.data);
-                loadReminders();
+            const result = await updateReminder(editingReminder.id, data);
+            
+            if (result.success) {
                 setEditingReminder(null);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error editing reminder:', error);
@@ -103,23 +132,18 @@ const MainRemindersSection = () => {
 
     const handleToggleReminder = async (reminderId) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedReminders = result.data.reminders.map(r =>
-                    r.id === reminderId ? { ...r, isActive: !r.isActive } : r
-                );
-
-                result.data.reminders = updatedReminders;
-                await dataAPI.saveData(result.data);
-                
-                // إعادة تحميل البيانات
-                loadReminders();
-                
+            const result = await toggleReminder(reminderId);
+            
+            if (result.success) {
                 // إذا كان المودال مفتوحاً، حدّث البيانات فيه
                 if (viewingReminder && viewingReminder.id === reminderId) {
-                    const updatedReminder = updatedReminders.find(r => r.id === reminderId);
-                    setViewingReminder(updatedReminder);
+                    const updatedReminder = allReminders.find(r => r.id === reminderId);
+                    if (updatedReminder) {
+                        setViewingReminder(updatedReminder);
+                    }
                 }
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error toggling reminder:', error);
@@ -128,20 +152,14 @@ const MainRemindersSection = () => {
     };
 
     const handleDeleteReminder = async (reminderId) => {
-        if (!confirm('هل أنت متأكد من حذف هذا التذكير؟')) {
-            return;
-        }
-
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedReminders = result.data.reminders.filter(r => r.id !== reminderId);
-                result.data.reminders = updatedReminders;
-
-                await dataAPI.saveData(result.data);
-                loadReminders();
+            const result = await deleteReminder(reminderId);
+            
+            if (result.success) {
                 setEditingReminder(null);
                 setViewingReminder(null);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error deleting reminder:', error);
@@ -157,13 +175,13 @@ const MainRemindersSection = () => {
         });
     };
 
-    const getDaysRemaining = (endDate) => {
+    const getDaysRemaining = (reminderDate) => {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
-        const end = new Date(endDate);
-        end.setHours(0, 0, 0, 0);
+        const reminder = new Date(reminderDate);
+        reminder.setHours(0, 0, 0, 0);
         
-        const diffTime = end - today;
+        const diffTime = reminder - today;
         const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
         
         if (diffDays < 0) return 'منتهي';
@@ -172,13 +190,13 @@ const MainRemindersSection = () => {
         return `${diffDays} يوم`;
     };
 
-    const getDaysRemainingColor = (endDate) => {
+    const getDaysRemainingColor = (reminderDate) => {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
-        const end = new Date(endDate);
-        end.setHours(0, 0, 0, 0);
+        const reminder = new Date(reminderDate);
+        reminder.setHours(0, 0, 0, 0);
         
-        const diffTime = end - today;
+        const diffTime = reminder - today;
         const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
         
         if (diffDays < 0) return '#dc2626';
@@ -192,7 +210,7 @@ const MainRemindersSection = () => {
             <div className="reminder-head">
                 <div className="section-title">
                     <h2>التذكيرات</h2>
-                    <span>المتابعة القادمة</span>
+                    <span>تم إنشاؤها اليوم</span>
                 </div>
                 <button 
                     className="link"
@@ -202,24 +220,24 @@ const MainRemindersSection = () => {
                 </button>
             </div>
 
-            {reminders.length === 0 ? (
+            {displayReminders.length === 0 ? (
                 <div className="reminder-list">
                     <div className="reminder" style={{ justifyContent: 'center', color: 'var(--muted)' }}>
-                        لا توجد تذكيرات مرتبطة بالفاكسات
+                        لا توجد تذكيرات تم إنشاؤها اليوم
                     </div>
                 </div>
             ) : (
                 <div className="reminder-list">
-                    {reminders.map((reminder, index) => {
+                    {displayReminders.map((reminder, index) => {
                         const isActive = reminder.isActive !== undefined ? reminder.isActive : true;
-                        const date = new Date(reminder.endDate);
+                        const date = new Date(reminder.reminder_date || reminder.reminderDate);
                         const day = date.getDate().toString().padStart(2, '0');
                         const month = date.toLocaleDateString('ar-EG', { month: 'long' });
                         
                         // Find linked fax name
                         let linkedFaxName = '';
-                        if (reminder.linkedFaxId && appState.filteredFaxes) {
-                            const faxIndex = appState.filteredFaxes.findIndex(f => f.id === reminder.linkedFaxId);
+                        if (reminder.filtered_fax_id && appState.filteredFaxes) {
+                            const faxIndex = (appState.filteredFaxes || []).findIndex(f => f.id === reminder.filtered_fax_id);
                             if (faxIndex !== -1) {
                                 linkedFaxName = `فاكس ${faxIndex + 1}`;
                             }

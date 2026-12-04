@@ -60,11 +60,11 @@ const TaskDetailModal = ({ task, onClose, onEdit, onDelete, onToggle }) => {
                                 </svg>
                                 <div>
                                     <span className="meta-label-sm">تاريخ الإنشاء</span>
-                                    <span className="meta-value-sm">{getRelativeDate(task.createdAt)}</span>
+                                    <span className="meta-value-sm">{getRelativeDate(task.created_at)}</span>
                                 </div>
                             </div>
 
-                            {task.isCompleted && task.completedAt && (
+                            {task.isCompleted && task.completed_at && (
                                 <div className="task-meta-item">
                                     <svg viewBox="0 0 24 24" fill="currentColor">
                                         <circle cx="12" cy="12" r="9"/>
@@ -72,7 +72,7 @@ const TaskDetailModal = ({ task, onClose, onEdit, onDelete, onToggle }) => {
                                     </svg>
                                     <div>
                                         <span className="meta-label-sm">تاريخ الإتمام</span>
-                                        <span className="meta-value-sm">{getRelativeDate(task.completedAt)}</span>
+                                        <span className="meta-value-sm">{getRelativeDate(task.completed_at)}</span>
                                     </div>
                                 </div>
                             )}

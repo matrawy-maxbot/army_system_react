@@ -119,7 +119,11 @@ export function AppStateProvider({ children }) {
 
     // تحديث الحالة وحفظها
     const updateState = async (updates) => {
-        const newState = { ...appState, ...updates };
+        // إذا كانت updates دالة، نمررها الحالة الحالية
+        const newState = typeof updates === 'function' 
+            ? updates(appState)
+            : { ...appState, ...updates };
+        
         setAppState(newState);
         await saveData(newState);
     };
@@ -202,15 +206,17 @@ export function AppStateProvider({ children }) {
     };
 
     const addFilteredFax = async (fax) => {
-        await updateState({
-            filteredFaxes: [...appState.filteredFaxes, fax]
-        });
+        await updateState((prevState) => ({
+            ...prevState,
+            filteredFaxes: [...(prevState.filteredFaxes || []), fax]
+        }));
     };
 
     const deleteFilteredFax = async (faxId) => {
-        await updateState({
-            filteredFaxes: appState.filteredFaxes.filter(f => f.id !== faxId)
-        });
+        await updateState((prevState) => ({
+            ...prevState,
+            filteredFaxes: (prevState.filteredFaxes || []).filter(f => f.id !== faxId)
+        }));
     };
 
     // ======== Reply Operations ========

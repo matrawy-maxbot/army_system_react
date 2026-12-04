@@ -179,14 +179,50 @@ class FilesRepository {
 
   /**
    * Delete file record
+   * Note: May fail if file is referenced by other tables with RESTRICT constraint
    */
   delete(id) {
     try {
+      console.log('[FilesRepository] Deleting file:', id);
+      
+      // Check what's referencing this file
+      const originalFax = this.db.prepare('SELECT id FROM original_faxes WHERE file_id = ?').get(id);
+      const filteredFax = this.db.prepare('SELECT id FROM filtered_faxes WHERE file_id = ?').get(id);
+      const reply = this.db.prepare('SELECT id FROM replies WHERE file_id = ?').get(id);
+      const template = this.db.prepare('SELECT id FROM templates WHERE file_id = ?').get(id);
+      
+      console.log('[FilesRepository] References:', { originalFax, filteredFax, reply, template });
+      
+      if (originalFax) {
+        console.error('[FilesRepository] File is still referenced by original_fax:', originalFax.id);
+        throw new Error('File is still referenced by original fax. Delete the fax first.');
+      }
+      
+      if (filteredFax) {
+        console.error('[FilesRepository] File is still referenced by filtered_fax:', filteredFax.id);
+        throw new Error('File is still referenced by filtered fax. Delete the fax first.');
+      }
+      
+      if (reply) {
+        console.error('[FilesRepository] File is still referenced by reply:', reply.id);
+        throw new Error('File is still referenced by reply. Delete the reply first.');
+      }
+      
+      if (template) {
+        console.error('[FilesRepository] File is still referenced by template:', template.id);
+        throw new Error('File is still referenced by template. Delete the template first.');
+      }
+      
+      console.log('[FilesRepository] No references found, proceeding with deletion...');
+      
       const stmt = this.db.prepare('DELETE FROM files WHERE id = ?');
       const result = stmt.run(id);
 
+      console.log('[FilesRepository] Delete result:', { changes: result.changes });
+      
       return result.changes > 0;
     } catch (error) {
+      console.error('[FilesRepository] Delete error:', error);
       throw new Error(`Failed to delete file record: ${error.message}`);
     }
   }

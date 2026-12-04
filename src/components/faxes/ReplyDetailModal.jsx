@@ -5,34 +5,38 @@
  * Header and footer JSX remain unchanged.
  */
 
-import React, { useState } from 'react';
-
-import { useAppState } from '../../context/AppStateContext';
-
+import React, { useState, useEffect } from 'react';
+import { useMainPage } from '../../context/MainPageContext';
+import { useTemplates } from '../../context/TemplatesContext';
 import Modal from '../common/Modal';
-
 import Button from '../common/Button';
-
 import ConfirmDeleteModal from '../common/ConfirmDeleteModal';
 import ConfirmPrintModal from '../common/ConfirmPrintModal';
 import TemplateDetailModal from '../templates/TemplateDetailModal';
-
+import FaxDetailModal from './FaxDetailModal';
 import './ReplyDetailModal.css';
 
-
-
 const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
-
-    const { appState, updateState } = useAppState();
-
+    const {
+        getReply,
+        updateReply,
+        deleteReply,
+        updateReplyStatus,
+        addReplyAttachment,
+        removeReplyAttachment,
+        getReplyAttachments,
+        getFilteredFax
+    } = useMainPage();
+    
+    const { getTemplateById } = useTemplates();
+    
+    const [replyData, setReplyData] = useState(null);
+    const [faxData, setFaxData] = useState(null);
+    const [attachments, setAttachments] = useState([]);
     const [isEditingName, setIsEditingName] = useState(false);
-
     const [editedName, setEditedName] = useState('');
-
     const [note, setNote] = useState('');
-
     const [isAddingNote, setIsAddingNote] = useState(false);
-
     const [showDeleteNoteModal, setShowDeleteNoteModal] = useState(false);
     const [showDeleteReplyModal, setShowDeleteReplyModal] = useState(false);
     const [showPrintModal, setShowPrintModal] = useState(false);
@@ -48,22 +52,62 @@ const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
     // إدارة مودال تفاصيل القالب
     const [showTemplateDetailModal, setShowTemplateDetailModal] = useState(false);
     const [selectedTemplateForView, setSelectedTemplateForView] = useState(null);
+    
+    // إدارة مودال تفاصيل الفاكس
+    const [showFaxDetailModal, setShowFaxDetailModal] = useState(false);
 
+    // Load reply data when modal opens
+    useEffect(() => {
+        if (isOpen && replyId) {
+            loadReplyData();
+        }
+    }, [isOpen, replyId]);
 
+    const loadReplyData = async () => {
+        const result = await getReply(replyId);
+        console.log('🔍 Reply data loaded:', result);
+        if (result.success) {
+            console.log('📋 Reply details:', {
+                id: result.data.id,
+                name: result.data.name,
+                template_id: result.data.template_id,
+                templateName: result.data.templateName,
+                template: result.data.template
+            });
+            setReplyData(result.data);
+            setNote(result.data.note || result.data.notes || '');
+            
+            // Load related fax
+            if (result.data.filtered_fax_id) {
+                const faxResult = await getFilteredFax(result.data.filtered_fax_id);
+                if (faxResult.success) {
+                    setFaxData(faxResult.data);
+                }
+            }
+            
+            // Load attachments
+            const attachResult = await getReplyAttachments(replyId);
+            if (attachResult.success) {
+                setAttachments(attachResult.data || []);
+            }
+        }
+    };
 
-    const replies = appState.faxReplies || [];
-
-    const filteredFaxes = appState.filteredFaxes || [];
-
-
-
-    const reply = replies.find(r => r.id === replyId);
-
-    const fax = reply ? filteredFaxes.find(f => f.id === reply.faxId) : null;
-
-
+    const reply = replyData;
+    const fax = faxData;
 
     if (!reply) return null;
+
+    // استخراج نوع الملف من file_name أو mime_type
+    const getFileType = () => {
+        if (reply.file_name) {
+            const extension = reply.file_name.split('.').pop()?.toLowerCase();
+            return extension || 'docx';
+        }
+        return 'docx';
+    };
+
+    const fileType = getFileType();
 
 
 
@@ -95,7 +139,7 @@ const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
 
     const getFileTypeIcon = () => {
 
-        switch (reply.fileType?.toLowerCase()) {
+        switch (fileType?.toLowerCase()) {
 
             case 'docx':
 
@@ -164,23 +208,18 @@ const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
 
 
     const handleSaveName = async () => {
-
         if (!editedName.trim()) return;
 
+        const result = await updateReply(reply.id, {
+            name: editedName.trim()
+        });
 
-
-        const updatedReplies = replies.map(r =>
-
-            r.id === reply.id ? { ...r, name: editedName.trim(), lastModified: new Date().toISOString() } : r
-
-        );
-
-
-
-        await updateState({ faxReplies: updatedReplies });
-
-        setIsEditingName(false);
-
+        if (result.success) {
+            setReplyData(result.data);
+            setIsEditingName(false);
+        } else {
+            alert(result.error || 'فشل تحديث الاسم');
+        }
     };
 
 
@@ -196,35 +235,26 @@ const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
 
 
     const handleAddNote = async () => {
-
         if (!note.trim()) return;
 
+        const result = await updateReply(reply.id, {
+            note: note.trim()
+        });
 
-
-        const updatedReplies = replies.map(r =>
-
-            r.id === reply.id ? { ...r, note: note.trim(), lastModified: new Date().toISOString() } : r
-
-        );
-
-
-
-        await updateState({ faxReplies: updatedReplies });
-
-        setNote('');
-
-        setIsAddingNote(false);
-
+        if (result.success) {
+            setReplyData(result.data);
+            setNote('');
+            setIsAddingNote(false);
+        } else {
+            alert(result.error || 'فشل حفظ الملاحظة');
+        }
     };
 
 
 
     const handleEditNote = () => {
-
-        setNote(reply.note);
-
+        setNote(reply.notes || reply.note || '');
         setIsAddingNote(true);
-
     };
 
 
@@ -238,19 +268,16 @@ const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
 
 
     const confirmDeleteNote = async () => {
+        const result = await updateReply(reply.id, {
+            note: ''
+        });
 
-        const updatedReplies = replies.map(r =>
-
-            r.id === reply.id ? { ...r, note: '', lastModified: new Date().toISOString() } : r
-
-        );
-
-
-
-        await updateState({ faxReplies: updatedReplies });
-
-        setShowDeleteNoteModal(false);
-
+        if (result.success) {
+            setReplyData(result.data);
+            setShowDeleteNoteModal(false);
+        } else {
+            alert(result.error || 'فشل حذف الملاحظة');
+        }
     };
 
     const handleDeleteReply = () => {
@@ -258,10 +285,14 @@ const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
     };
 
     const confirmDeleteReply = async () => {
-        const updatedReplies = replies.filter(r => r.id !== reply.id);
-        await updateState({ faxReplies: updatedReplies });
-        setShowDeleteReplyModal(false);
-        onClose(); // إغلاق المودال بعد الحذف
+        const result = await deleteReply(reply.id);
+        
+        if (result.success) {
+            setShowDeleteReplyModal(false);
+            onClose();
+        } else {
+            alert(result.error || 'فشل حذف الرد');
+        }
     };
 
     const handlePrint = () => {
@@ -290,17 +321,18 @@ const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
 
 
     const handleStatusChange = async (newStatus) => {
+        console.log('🔄 تغيير الحالة:', { replyId: reply.id, oldStatus: reply.status, newStatus });
+        
+        const result = await updateReplyStatus(reply.id, newStatus);
 
-        const updatedReplies = replies.map(r =>
-
-            r.id === reply.id ? { ...r, status: newStatus, lastModified: new Date().toISOString() } : r
-
-        );
-
-
-
-        await updateState({ faxReplies: updatedReplies });
-
+        if (result.success) {
+            console.log('✅ تم تحديث الحالة بنجاح:', result.data);
+            setReplyData(result.data);
+            // ملاحظة: updateReply يستدعي fetchReplies تلقائياً
+        } else {
+            console.error('❌ فشل تحديث الحالة:', result.error);
+            alert(result.error || 'فشل تحديث الحالة');
+        }
     };
 
 
@@ -326,32 +358,43 @@ const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
 
 
     const handleViewFax = () => {
-
-        console.log('View related fax:', reply.faxId);
-
-        alert('سيتم فتح تفاصيل الفاكس المرتبط');
-
+        console.log('View related fax:', reply.filtered_fax_id);
+        setShowFaxDetailModal(true);
     };
     
-    const handleViewTemplate = () => {
-        // البحث عن القالب في القوالب المحفوظة
-        const templates = appState.templates || [];
-        const template = templates.find(t => t.name === reply.templateName);
+    const handleCloseFaxModal = () => {
+        setShowFaxDetailModal(false);
+    };
+    
+    const handleViewTemplate = async () => {
+        // استخدام معلومات القالب الحقيقية
+        if (!reply.template_id) {
+            console.error('No template_id available');
+            return;
+        }
         
-        if (template) {
-            setSelectedTemplateForView(template);
-            setShowTemplateDetailModal(true);
-        } else {
-            // إنشاء كائن قالب مؤقت من معلومات الرد
-            const tempTemplate = {
-                id: 'temp-' + reply.id,
-                name: reply.templateName,
-                fileType: reply.fileType || 'DOCX',
-                fileName: reply.templateName,
-                createdAt: reply.createdAt
-            };
-            setSelectedTemplateForView(tempTemplate);
-            setShowTemplateDetailModal(true);
+        try {
+            // جلب بيانات القالب الكاملة من TemplatesContext
+            const template = await getTemplateById(reply.template_id);
+            
+            if (template) {
+                setSelectedTemplateForView(template);
+                setShowTemplateDetailModal(true);
+            } else {
+                console.error('Template not found');
+                // في حالة عدم وجود القالب، استخدم البيانات المتوفرة
+                const templateToView = {
+                    id: reply.template_id,
+                    name: reply.template?.name || reply.templateName || 'قالب',
+                    extension: reply.template?.extension || 'docx',
+                    mime_type: reply.template?.mime_type,
+                    fileType: (reply.template?.extension || 'docx').toUpperCase(),
+                };
+                setSelectedTemplateForView(templateToView);
+                setShowTemplateDetailModal(true);
+            }
+        } catch (error) {
+            console.error('Error loading template:', error);
         }
     };
     
@@ -403,36 +446,46 @@ const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
 
     const handleSaveAttachments = async () => {
         const allNewAttachments = [...pdfFiles, ...images];
-        const updatedAttachments = [...(reply.attachments || []), ...allNewAttachments];
         
-        const updatedReplies = replies.map(r =>
-            r.id === reply.id ? { 
-                ...r, 
-                attachments: updatedAttachments,
-                lastModified: new Date().toISOString() 
-            } : r
-        );
-
-        await updateState({ faxReplies: updatedReplies });
-        setPdfFiles([]);
-        setImages([]);
-        setShowAttachmentsModal(false);
+        try {
+            for (const attachment of allNewAttachments) {
+                await addReplyAttachment(reply.id, attachment);
+            }
+            
+            // Reload attachments
+            const attachResult = await getReplyAttachments(reply.id);
+            if (attachResult.success) {
+                setAttachments(attachResult.data || []);
+            }
+            
+            setPdfFiles([]);
+            setImages([]);
+            setShowAttachmentsModal(false);
+        } catch (error) {
+            console.error('Error saving attachments:', error);
+            alert('فشل حفظ المرفقات');
+        }
     };
 
     const handleDeleteAttachment = async (attachmentId) => {
-        const updatedAttachments = (reply.attachments || []).filter(att => att.id !== attachmentId);
-        
-        const updatedReplies = replies.map(r =>
-            r.id === reply.id ? { 
-                ...r, 
-                attachments: updatedAttachments,
-                lastModified: new Date().toISOString() 
-            } : r
-        );
-
-        await updateState({ faxReplies: updatedReplies });
-        setShowDeleteAttachmentModal(false);
-        setAttachmentToDelete(null);
+        try {
+            const result = await removeReplyAttachment(reply.id, attachmentId);
+            
+            if (result.success) {
+                // Reload attachments
+                const attachResult = await getReplyAttachments(reply.id);
+                if (attachResult.success) {
+                    setAttachments(attachResult.data || []);
+                }
+                setShowDeleteAttachmentModal(false);
+                setAttachmentToDelete(null);
+            } else {
+                alert(result.error || 'فشل حذف المرفق');
+            }
+        } catch (error) {
+            console.error('Error deleting attachment:', error);
+            alert('حدث خطأ أثناء حذف المرفق');
+        }
     };
     
     const handleDeleteAttachmentClick = (attachment) => {
@@ -586,11 +639,11 @@ const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
 
                                         <div className="reply-header-subtitle">
 
-                                            <span className="file-type-badge-exact">{reply.fileType?.toUpperCase() || 'DOCX'}</span>
+                                            <span className="file-type-badge-exact">{fileType?.toUpperCase() || 'DOCX'}</span>
 
                                             <div className="timeline-content">
                                                 <span className="timeline-label">آخر تعديل</span>
-                                                <span className="timeline-value">{formatDate(reply.lastModified)}</span>
+                                                <span className="timeline-value">{formatDate(reply.updated_at || reply.created_at)}</span>
                                             </div>
 
                                         </div>
@@ -1045,6 +1098,15 @@ const ReplyDetailModal = ({ isOpen, onClose, replyId }) => {
                     onDownloadTemplate={() => {
                         console.log('تنزيل القالب من مودال تفاصيل الرد');
                     }}
+                />
+            )}
+            
+            {/* مودال تفاصيل الفاكس */}
+            {showFaxDetailModal && fax && (
+                <FaxDetailModal
+                    isOpen={showFaxDetailModal}
+                    onClose={handleCloseFaxModal}
+                    faxId={reply.filtered_fax_id}
                 />
             )}
 

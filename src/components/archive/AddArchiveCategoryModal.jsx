@@ -4,13 +4,13 @@
  */
 
 import { useState } from 'react';
-import { useAppState } from '../../context/AppStateContext';
+import { useArchive } from '../../context/ArchiveContext';
 import Modal from '../common/Modal';
 import Input from '../common/Input';
 import Button from '../common/Button';
 
 const AddArchiveCategoryModal = ({ isOpen, onClose }) => {
-  const { appState, setAppState, saveData } = useAppState();
+  const { createCategory } = useArchive();
   const [categoryName, setCategoryName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -25,19 +25,15 @@ const AddArchiveCategoryModal = ({ isOpen, onClose }) => {
     setError('');
 
     try {
-      const newCategory = {
-        id: Date.now(),
-        name: categoryName.trim(),
-        folders: []
-      };
-
-      setAppState({
-        ...appState,
-        archiveCategories: [...(appState.archiveCategories || []), newCategory]
+      const result = await createCategory({
+        name: categoryName.trim()
       });
 
-      await saveData();
-      handleClose();
+      if (result.success) {
+        handleClose();
+      } else {
+        setError(result.error || 'حدث خطأ أثناء إضافة الفئة');
+      }
     } catch (err) {
       console.error('Error adding archive category:', err);
       setError('حدث خطأ أثناء إضافة الفئة');

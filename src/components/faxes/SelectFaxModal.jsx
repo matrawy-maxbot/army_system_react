@@ -4,12 +4,10 @@
  */
 
 import React, { useState } from 'react';
-import { useAppState } from '../../context/AppStateContext';
 import Modal from '../common/Modal';
 import './SelectModals.css';
 
-const SelectFaxModal = ({ isOpen, onClose, onSelect, faxes, selectedFaxId }) => {
-    const { appState } = useAppState();
+const SelectFaxModal = ({ isOpen, onClose, onSelect, faxes, selectedFaxId, existingReplies = [] }) => {
     const [localSelectedId, setLocalSelectedId] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
 
@@ -20,11 +18,17 @@ const SelectFaxModal = ({ isOpen, onClose, onSelect, faxes, selectedFaxId }) => 
         }
     }, [isOpen, selectedFaxId]);
 
-    // تصفية الفاكسات حسب البحث
-    const filteredFaxes = faxes.filter(fax => 
-        fax.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        fax.faxNumber.toString().includes(searchQuery)
-    );
+    // إنشاء Set من الفاكسات التي لها ردود موجودة
+    const faxesWithReplies = new Set(existingReplies.map(reply => reply.filtered_fax_id));
+
+    // تصفية الفاكسات حسب البحث واستبعاد الفاكسات التي لها ردود
+    const filteredFaxes = faxes.filter(fax => {
+        const matchesSearch = fax.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            fax.fax_number?.toString().includes(searchQuery) ||
+            fax.faxNumber?.toString().includes(searchQuery);
+        const hasNoReply = !faxesWithReplies.has(fax.id);
+        return matchesSearch && hasNoReply;
+    });
 
     const handleSelect = () => {
         if (localSelectedId) {
@@ -36,15 +40,9 @@ const SelectFaxModal = ({ isOpen, onClose, onSelect, faxes, selectedFaxId }) => 
         setLocalSelectedId(faxId);
     };
 
-    // الحصول على صورة الصفحة الأولى من الفاكس
+    // استخدام thumbnail_url مباشرة من الفاكس
     const getFirstPageImage = (fax) => {
-        const pages = appState.faxPages || [];
-        const firstPageId = fax.pageIds?.[0];
-        if (firstPageId) {
-            const page = pages.find(p => p.id === firstPageId);
-            return page?.thumbnailUrl;
-        }
-        return null;
+        return fax.thumbnail_url || null;
     };
 
     return (
@@ -86,7 +84,7 @@ const SelectFaxModal = ({ isOpen, onClose, onSelect, faxes, selectedFaxId }) => 
                     <svg viewBox="0 0 24 24" fill="currentColor">
                         <path d="M12 2c5.523 0 10 4.477 10 10a10 10 0 0 1 -19.995 .324l-.005 -.324l.004 -.28c.148 -5.393 4.566 -9.72 9.996 -9.72zm.01 13l-.127 .007a1 1 0 0 0 0 1.986l.117 .007l.127 -.007a1 1 0 0 0 0 -1.986l-.117 -.007zm-.01 -8a1 1 0 0 0 -.993 .883l-.007 .117v4l.007 .117a1 1 0 0 0 1.986 0l.007 -.117v-4l-.007 -.117a1 1 0 0 0 -.993 -.883z"/>
                     </svg>
-                    <p>اختر الفاكس الذي تريد إنشاء رد له</p>
+                    <p>اختر الفاكس الذي تريد إنشاء رد له (الفاكسات التي لها ردود موجودة مسبقاً مخفية)</p>
                 </div>
 
                 {/* قائمة الفاكسات */}
@@ -131,13 +129,13 @@ const SelectFaxModal = ({ isOpen, onClose, onSelect, faxes, selectedFaxId }) => 
                                     </div>
                                     <div className="fax-selection-info">
                                         <div className="fax-header-compact">
-                                            <span className="fax-number-badge">#{fax.faxNumber}</span>
+                                            <span className="fax-number-badge">#{fax.fax_number || fax.faxNumber}</span>
                                             <span className="fax-pages-count">
-                                                {(fax.pageIds?.length || 0) + (fax.dependentPageIds?.length || 0)} صفحة
+                                                {fax.total_pages || (fax.page_ids?.length || fax.pageIds?.length || 0) + (fax.dependent_page_ids?.length || fax.dependentPageIds?.length || 0)} صفحة
                                             </span>
                                         </div>
                                         <h3>{fax.name}</h3>
-                                        {fax.note && <p className="fax-note">{fax.note}</p>}
+                                        {(fax.notes || fax.note) && <p className="fax-note">{fax.notes || fax.note}</p>}
                                     </div>
                                 </div>
                             );
@@ -149,7 +147,13 @@ const SelectFaxModal = ({ isOpen, onClose, onSelect, faxes, selectedFaxId }) => 
                             <circle cx="11" cy="11" r="8"/>
                             <path d="m21 21-4.35-4.35"/>
                         </svg>
-                        <p>لا توجد نتائج</p>
+                        <p>
+                            {searchQuery 
+                                ? 'لا توجد نتائج' 
+                                : faxes.length === 0 
+                                    ? 'لا توجد فاكسات مفلترة'
+                                    : 'جميع الفاكسات لها ردود موجودة بالفعل'}
+                        </p>
                     </div>
                 )}
 

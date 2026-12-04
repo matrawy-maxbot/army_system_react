@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { dataAPI } from '../../services/electronAPI';
+import listsAPI from '../../services/listsAPI';
 import ListCard from './ListCard';
 import AddListModal from './AddListModal';
 import ListItemsView from './ListItemsView';
@@ -13,6 +13,7 @@ const ListsView = () => {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [listToDelete, setListToDelete] = useState(null);
     const [showReorderModal, setShowReorderModal] = useState(false);
+    const [loading, setLoading] = useState(false);
 
     useEffect(() => {
         loadLists();
@@ -20,52 +21,45 @@ const ListsView = () => {
 
     const loadLists = async () => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data && result.data.lists) {
-                // ترتيب القوائم حسب حقل order
-                const sortedLists = (result.data.lists || []).sort((a, b) => {
-                    const orderA = a.order !== undefined ? a.order : 999999;
-                    const orderB = b.order !== undefined ? b.order : 999999;
-                    return orderA - orderB;
-                });
-                setLists(sortedLists);
+            setLoading(true);
+            const result = await listsAPI.getAll();
+            
+            console.log('Lists API result:', result); // للتشخيص
+            
+            if (result.success && result.data) {
+                // التأكد من أن result.data هو array
+                const listsData = Array.isArray(result.data) ? result.data : [];
+                setLists(listsData);
             } else {
-                // إنشاء قائمة المفضلة الافتراضية
-                const defaultLists = [{id: 1, name: "المفضلة", isDefault: true, items: [], order: 0}];
-                setLists(defaultLists);
+                console.error('Error loading lists:', result.error);
+                setLists([]);
             }
         } catch (error) {
             console.error('Error loading lists:', error);
+            setLists([]);
+        } finally {
+            setLoading(false);
         }
     };
 
     const handleAddList = async (listName) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const exists = result.data.lists?.some(list => list.name === listName);
-                if (exists) {
-                    alert('يوجد قائمة بنفس الاسم بالفعل');
-                    return;
-                }
+            const result = await listsAPI.create({
+                name: listName,
+                is_default: false,
+                is_system: false
+            });
 
-                // حساب أعلى order موجود
-                const maxOrder = Math.max(0, ...(result.data.lists || []).map(l => l.order || 0));
-
-                const newList = {
-                    id: Date.now(),
-                    name: listName,
-                    isDefault: false,
-                    items: [],
-                    order: maxOrder + 1
-                };
-
-                const updatedLists = [...(result.data.lists || []), newList];
-                result.data.lists = updatedLists;
-
-                await dataAPI.saveData(result.data);
-                loadLists();
+            if (result.success) {
+                await loadLists();
                 setShowAddModal(false);
+            } else {
+                // عرض رسالة الخطأ من الباك اند
+                if (result.error === 'List name must be unique') {
+                    alert('يوجد قائمة بنفس الاسم بالفعل');
+                } else {
+                    alert(result.error || 'حدث خطأ أثناء إضافة القائمة');
+                }
             }
         } catch (error) {
             console.error('Error adding list:', error);
@@ -78,8 +72,9 @@ const ListsView = () => {
         
         if (!list) return;
         
-        if (list.isDefault) {
-            alert('لا يمكن حذف قائمة المفضلة');
+        // التحقق من أنها ليست قائمة نظامية
+        if (list.is_system === 1 || list.is_default === 1) {
+            alert('لا يمكن حذف القوائم النظامية');
             return;
         }
 
@@ -91,13 +86,12 @@ const ListsView = () => {
         if (!listToDelete) return;
 
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedLists = result.data.lists.filter(l => l.id !== listToDelete.id);
-                result.data.lists = updatedLists;
-
-                await dataAPI.saveData(result.data);
-                loadLists();
+            const result = await listsAPI.delete(listToDelete.id);
+            
+            if (result.success) {
+                await loadLists();
+            } else {
+                alert(result.error || 'حدث خطأ أثناء حذف القائمة');
             }
         } catch (error) {
             console.error('Error deleting list:', error);
@@ -119,11 +113,18 @@ const ListsView = () => {
 
     const handleSaveOrder = async (orderedLists) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                result.data.lists = orderedLists;
-                await dataAPI.saveData(result.data);
-                setLists(orderedLists);
+            // تحويل البيانات للصيغة المطلوبة من API
+            const listOrders = orderedLists.map((list, index) => ({
+                id: list.id,
+                order: index
+            }));
+
+            const result = await listsAPI.updateSortOrder(listOrders);
+            
+            if (result.success) {
+                await loadLists();
+            } else {
+                alert(result.error || 'حدث خطأ أثناء حفظ الترتيب');
             }
         } catch (error) {
             console.error('Error saving lists order:', error);
@@ -162,16 +163,22 @@ const ListsView = () => {
                 </div>
             </div>
 
-            <div className="lists-grid">
-                {lists.map((list) => (
-                    <ListCard
-                        key={list.id}
-                        list={list}
-                        onOpen={() => handleOpenList(list)}
-                        onDelete={() => handleDeleteList(list.id)}
-                    />
-                ))}
-            </div>
+            {loading ? (
+                <div className="loading-container">
+                    <p>جاري التحميل...</p>
+                </div>
+            ) : (
+                <div className="lists-grid">
+                    {lists.map((list) => (
+                        <ListCard
+                            key={list.id}
+                            list={list}
+                            onOpen={() => handleOpenList(list)}
+                            onDelete={() => handleDeleteList(list.id)}
+                        />
+                    ))}
+                </div>
+            )}
 
             {showAddModal && (
                 <AddListModal
@@ -197,7 +204,7 @@ const ListsView = () => {
                 title="تأكيد حذف القائمة"
                 message="هل أنت متأكد من حذف هذه القائمة؟"
                 itemName={listToDelete?.name}
-                itemCount={listToDelete?.items?.length > 0 ? `تحتوي على ${listToDelete.items.length} عنصر` : null}
+                itemCount={listToDelete?.items_count > 0 ? `تحتوي على ${listToDelete.items_count} عنصر` : null}
                 warningNote="لا يمكن التراجع عن هذا الإجراء"
             />
 

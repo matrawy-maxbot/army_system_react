@@ -38,13 +38,20 @@ const ClonedFilePreviewModal = ({ file, isOpen, onClose, onOpenDetails, onOpenFi
         }
     };
 
-    const getFileExtension = (filename) => {
+    const getFileExtension = (file) => {
+        // استخدام extension من الملف مباشرة
+        if (file.extension) {
+            return file.extension.replace('.', '').toUpperCase();
+        }
+        
+        // fallback: استخراج من اسم الملف
+        const filename = file.originalFileName || file.name;
         if (!filename) return 'FILE';
         const ext = filename.split('.').pop();
         return ext ? ext.toUpperCase().slice(0, 5) : 'FILE';
     };
 
-    const extension = getFileExtension(file.originalFileName || file.name);
+    const extension = getFileExtension(file);
     const isFromTemplate = file.sourceType === 'template';
 
     return (

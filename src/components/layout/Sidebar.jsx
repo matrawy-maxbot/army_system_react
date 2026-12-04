@@ -13,8 +13,15 @@
 import React, { useState, useEffect } from 'react';
 import { dataAPI } from '../../services/electronAPI';
 import { useAppState } from '../../context/AppStateContext';
+import { useReminders } from '../../context/RemindersContext';
+import { useTasks } from '../../context/TasksContext';
+import { useArchive } from '../../context/ArchiveContext';
+import archiveAPI from '../../services/archiveAPI';
+import filesAPI from '../../services/filesAPI';
+import listsAPI from '../../services/listsAPI';
 import ReminderDetailModal from '../reminders/ReminderDetailModal';
 import AddReminderModal from '../reminders/AddReminderModal';
+import EditReminderModal from '../reminders/EditReminderModal';
 import TaskDetailModal from '../tasks/TaskDetailModal';
 import EditTaskModal from '../tasks/EditTaskModal';
 import AddTaskModal from '../tasks/AddTaskModal';
@@ -28,14 +35,40 @@ import {
 import '../archive/FolderViewModal.css';
 
 function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSettingsClick }) {
-    const [reminders, setReminders] = useState([]);
-    const [tasks, setTasks] = useState([]);
+    const { 
+        reminders: allReminders,
+        getActiveReminders,
+        toggleReminder,
+        deleteReminder,
+        createReminder,
+        updateReminder
+    } = useReminders();
+    
+    const {
+        tasks: allTasks,
+        getPendingTasks,
+        createTask,
+        updateTask,
+        toggleTask,
+        deleteTask
+    } = useTasks();
+    
+    const {
+        folders,
+        getPinnedFolders,
+        getFilesInFolder
+    } = useArchive();
+    
+    const [sidebarReminders, setSidebarReminders] = useState([]);
+    const [sidebarTasks, setSidebarTasks] = useState([]);
     const [lists, setLists] = useState([]);
     const [pinnedItems, setPinnedItems] = useState([]);
+    const [pinnedFiles, setPinnedFiles] = useState([]);
     const { appState, setAppState, saveData } = useAppState();
     
     // Modal states
     const [viewingReminder, setViewingReminder] = useState(null);
+    const [editingReminder, setEditingReminder] = useState(null);
     const [addingReminder, setAddingReminder] = useState(false);
     const [viewingTask, setViewingTask] = useState(null);
     const [editingTask, setEditingTask] = useState(null);
@@ -59,86 +92,136 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
 
     useEffect(() => {
         loadPinnedItems();
-    }, [appState.archiveCategories]);
+        
+        // إضافة listener لتحديث العناصر المثبتة
+        const handlePinnedItemsChanged = () => {
+            loadPinnedItems();
+        };
+        
+        window.addEventListener('pinnedItemsChanged', handlePinnedItemsChanged);
+        
+        return () => {
+            window.removeEventListener('pinnedItemsChanged', handlePinnedItemsChanged);
+        };
+    }, [folders]); // Changed from appState.archiveCategories to folders
+
+    // تحديث التذكيرات في Sidebar عند تغيير allReminders
+    useEffect(() => {
+        updateSidebarReminders();
+    }, [allReminders]);
+
+    // تحديث المهام في Sidebar عند تغيير allTasks
+    useEffect(() => {
+        updateSidebarTasks();
+    }, [allTasks]);
+
+    const updateSidebarReminders = () => {
+        const activeReminders = getActiveReminders()
+            .sort((a, b) => {
+                const orderA = a.order !== undefined ? a.order : 999999;
+                const orderB = b.order !== undefined ? b.order : 999999;
+                return orderA - orderB;
+            })
+            .slice(0, 4);
+        
+        setSidebarReminders(activeReminders);
+    };
+
+    const updateSidebarTasks = () => {
+        const pendingTasks = getPendingTasks()
+            .sort((a, b) => {
+                const orderA = a.sort_order !== undefined ? a.sort_order : 999999;
+                const orderB = b.sort_order !== undefined ? b.sort_order : 999999;
+                return orderA - orderB;
+            })
+            .slice(0, 3);
+        
+        setSidebarTasks(pendingTasks);
+    };
 
     const loadSidebarData = async () => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                // تحميل التذكيرات النشطة (غير المنتهية) ومرتبة
-                const activeReminders = (result.data.reminders || [])
-                    .filter(r => !r.isExpired && (r.isActive !== false))
-                    .sort((a, b) => {
-                        const orderA = a.order !== undefined ? a.order : 999999;
-                        const orderB = b.order !== undefined ? b.order : 999999;
-                        return orderA - orderB;
-                    })
-                    .slice(0, 4);
-                
-                // تحميل المهمات النشطة (غير المكتملة)
-                const activeTasks = (result.data.tasks || [])
-                    .filter(t => !t.isCompleted)
-                    .slice(0, 3);
-                
-                // تحميل القوائم ومرتبة
-                const realLists = (result.data.lists || []).sort((a, b) => {
-                    const orderA = a.order !== undefined ? a.order : 999999;
-                    const orderB = b.order !== undefined ? b.order : 999999;
+            // Load lists from backend API
+            const listsResult = await listsAPI.getAll();
+            console.log('Sidebar lists loaded:', listsResult); // Debug
+            
+            if (listsResult.success && listsResult.data) {
+                // Sort lists by sort_order
+                const sortedLists = (listsResult.data || []).sort((a, b) => {
+                    const orderA = a.sort_order !== undefined ? a.sort_order : 999999;
+                    const orderB = b.sort_order !== undefined ? b.sort_order : 999999;
                     return orderA - orderB;
                 });
 
-                setReminders(activeReminders);
-                setTasks(activeTasks);
-                
-                if (realLists.length > 0) {
-                    setLists(realLists);
-                }
+                setLists(sortedLists);
+            } else {
+                console.error('Failed to load lists:', listsResult.error);
+                setLists([]);
             }
         } catch (error) {
             console.error('Error loading sidebar data:', error);
+            setLists([]);
         }
     };
 
-    const loadPinnedItems = () => {
-        if (!appState.archiveCategories) return;
-
-        const pinned = [];
+    const loadPinnedItems = async () => {
+        // Get pinned folders from ArchiveContext
+        const pinnedFolders = getPinnedFolders();
         
-        // البحث عن المجلدات والملفات المثبتة
-        appState.archiveCategories.forEach(category => {
-            if (category.folders) {
-                category.folders.forEach(folder => {
-                    if (folder.isPinned) {
-                        pinned.push({
-                            type: 'folder',
-                            id: folder.id,
-                            name: folder.name,
-                            categoryName: category.name,
-                            filesCount: folder.files?.length || 0
-                        });
-                    }
+        const pinned = [];
+        const allPinnedFiles = [];
+        
+        // Add pinned folders
+        pinnedFolders.forEach(folder => {
+            pinned.push({
+                type: 'folder',
+                id: folder.id,
+                name: folder.name,
+                categoryName: folder.categoryName,
+                filesCount: folder.file_count || 0
+            });
+        });
+
+        // Load pinned files from all folders
+        try {
+            // Get pinned files from Files API
+            const pinnedFilesResult = await filesAPI.getAll({ is_pinned: 1 });
+            
+            if (pinnedFilesResult.success) {
+                const files = pinnedFilesResult.data || [];
+                
+                files.forEach(file => {
+                    // Find the folder this file belongs to
+                    const folder = folders.find(f => f.id === file.folder_id);
                     
-                    // البحث عن الملفات المثبتة داخل المجلد
-                    if (folder.files) {
-                        folder.files.forEach(file => {
-                            if (file.isPinned) {
-                                pinned.push({
-                                    type: 'file',
-                                    id: file.id,
-                                    name: file.originalFileName || file.name,
-                                    folderName: folder.name,
-                                    categoryName: category.name,
-                                    folderId: folder.id,
-                                    filePath: file.path || file.name
-                                });
-                            }
+                    if (folder) {
+                        allPinnedFiles.push({
+                            type: 'file',
+                            id: file.id,
+                            name: file.name,
+                            folderName: folder.name,
+                            categoryName: folder.categoryName,
+                            folderId: folder.id,
+                            extension: file.extension,
+                            size: file.size_bytes
                         });
                     }
                 });
             }
+        } catch (error) {
+            console.error('Error loading pinned files:', error);
+        }
+
+        // Combine folders and files, sort by pin_order
+        const allPinned = [...pinned, ...allPinnedFiles].sort((a, b) => {
+            // Folders first, then files
+            if (a.type === 'folder' && b.type === 'file') return -1;
+            if (a.type === 'file' && b.type === 'folder') return 1;
+            return 0;
         });
 
-        setPinnedItems(pinned);
+        setPinnedItems(allPinned);
+        setPinnedFiles(allPinnedFiles);
     };
 
     const formatDate = (dateString) => {
@@ -158,7 +241,7 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
         return `${date.getDate()} ${date.toLocaleDateString('ar-EG', { month: 'long' })}`;
     };
 
-    // حساب حالة التذكير
+    // حساب حالة التذكير بدقة
     const getReminderState = (endDate) => {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
@@ -172,78 +255,97 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
         if (diffDays < 0) return { text: 'متأخر', class: 'overdue' };
         if (diffDays === 0) return { text: 'اليوم', class: 'today' };
         if (diffDays === 1) return { text: 'غداً', class: '' };
-        if (diffDays <= 7) return { text: `بعد ${diffDays} أيام`, class: '' };
-        if (diffDays <= 30) {
-            const weeks = Math.ceil(diffDays / 7);
-            return { text: `بعد ${weeks} ${weeks === 1 ? 'أسبوع' : weeks === 2 ? 'أسبوعين' : 'أسابيع'}`, class: '' };
+        
+        // حساب الأشهر والأسابيع والأيام المتبقية بدقة
+        const months = Math.floor(diffDays / 30);
+        const remainingAfterMonths = diffDays % 30;
+        const weeks = Math.floor(remainingAfterMonths / 7);
+        const days = remainingAfterMonths % 7;
+        
+        // عد عدد المكونات (شهر، أسبوع، يوم)
+        const componentsCount = (months > 0 ? 1 : 0) + (weeks > 0 ? 1 : 0) + (days > 0 ? 1 : 0);
+        
+        // إذا كانت المدة مكونة من جزئين أو أكثر، نعرضها كأيام
+        if (componentsCount > 1) {
+            if (diffDays === 2) return { text: 'بعد يومين', class: '' };
+            return { text: `بعد ${diffDays} أيام`, class: '' };
         }
-        const months = Math.ceil(diffDays / 30);
-        return { text: `بعد ${months} ${months === 1 ? 'شهر' : months === 2 ? 'شهرين' : 'أشهر'}`, class: '' };
+        
+        // إذا كانت مكونة من جزء واحد فقط
+        let text = 'بعد ';
+        
+        if (months > 0) {
+            if (months === 1) text += 'شهر';
+            else if (months === 2) text += 'شهرين';
+            else text += `${months} أشهر`;
+        } else if (weeks > 0) {
+            if (weeks === 1) text += 'أسبوع';
+            else if (weeks === 2) text += 'أسبوعين';
+            else text += `${weeks} أسابيع`;
+        } else if (days > 0) {
+            if (days === 2) text += 'يومين';
+            else text += `${days} أيام`;
+        }
+        
+        return { text, class: '' };
     };
 
     const handleUnpinItem = async (item) => {
-        const updatedCategories = appState.archiveCategories.map(category => {
-            if (category.folders) {
-                return {
-                    ...category,
-                    folders: category.folders.map(folder => {
-                        if (item.type === 'folder' && folder.id === item.id) {
-                            return { ...folder, isPinned: false };
-                        }
-                        
-                        if (item.type === 'file' && folder.id === item.folderId && folder.files) {
-                            return {
-                                ...folder,
-                                files: folder.files.map(file => 
-                                    file.id === item.id ? { ...file, isPinned: false } : file
-                                )
-                            };
-                        }
-                        
-                        return folder;
-                    })
-                };
+        try {
+            if (item.type === 'folder') {
+                // Unpin folder via API
+                const result = await archiveAPI.updateFolder(item.id, {
+                    is_pinned: 0
+                });
+                
+                if (result.success) {
+                    // Reload pinned items
+                    await loadPinnedItems();
+                } else {
+                    alert('فشل في إلغاء التثبيت: ' + result.error);
+                }
+            } else if (item.type === 'file') {
+                // Unpin file via API
+                const result = await filesAPI.togglePin(item.id);
+                
+                if (result.success) {
+                    // Reload pinned items
+                    await loadPinnedItems();
+                } else {
+                    alert('فشل في إلغاء التثبيت: ' + result.error);
+                }
             }
-            return category;
-        });
-
-        setAppState({
-            ...appState,
-            archiveCategories: updatedCategories
-        });
-
-        await saveData();
-        setUnpinningItem(null);
+            
+            setUnpinningItem(null);
+        } catch (error) {
+            console.error('Error unpinning item:', error);
+            alert('حدث خطأ أثناء إلغاء التثبيت');
+        }
     };
 
-    const handleOpenPinnedItem = (item) => {
+    const handleOpenPinnedItem = async (item) => {
         if (item.type === 'folder') {
             // تمرير folderId فقط مثل ArchivePage
             setViewingFolderId(item.id);
         } else if (item.type === 'file') {
-            // البحث عن الملف الكامل
-            let fullFile = null;
-            appState.archiveCategories?.forEach(category => {
-                if (category.folders) {
-                    category.folders.forEach(folder => {
-                        if (folder.files) {
-                            const found = folder.files.find(f => f.id === item.id);
-                            if (found) {
-                                fullFile = {
-                                    ...found,
-                                    folderName: folder.name,
-                                    folderId: folder.id,
-                                    categoryName: category.name,
-                                    categoryId: category.id
-                                };
-                            }
-                        }
+            // Get file details from API
+            try {
+                const result = await filesAPI.get(item.id);
+                
+                if (result.success) {
+                    const file = result.data;
+                    const folder = folders.find(f => f.id === file.folder_id);
+                    
+                    setViewingFile({
+                        ...file,
+                        folderName: folder?.name || item.folderName,
+                        folderId: file.folder_id,
+                        categoryName: folder?.categoryName || item.categoryName,
+                        categoryId: folder?.category_id
                     });
                 }
-            });
-            
-            if (fullFile) {
-                setViewingFile(fullFile);
+            } catch (error) {
+                console.error('Error loading file:', error);
             }
         }
     };
@@ -270,92 +372,92 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
 
     const handleToggleTask = async (taskId) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedTasks = result.data.tasks.map(t => {
-                    if (t.id === taskId) {
-                        const isCompleted = !t.isCompleted;
-                        return {
-                            ...t,
-                            isCompleted,
-                            completedAt: isCompleted ? new Date().toISOString() : null
-                        };
-                    }
-                    return t;
-                });
-
-                result.data.tasks = updatedTasks;
-                await dataAPI.saveData(result.data);
-                loadSidebarData();
+            const result = await toggleTask(taskId);
+            
+            if (!result.success) {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error toggling task:', error);
+            alert('حدث خطأ أثناء تحديث حالة المهمة');
+        }
+    };
+
+    const handleAddTask = async (taskData) => {
+        try {
+            const data = {
+                title: taskData.title,
+                description: taskData.description || null,
+                is_completed: false
+            };
+
+            const result = await createTask(data);
+            
+            if (result.success) {
+                setAddingTask(false);
+            } else {
+                alert('حدث خطأ: ' + result.error);
+            }
+        } catch (error) {
+            console.error('Error adding task:', error);
+            alert('حدث خطأ أثناء إضافة المهمة');
         }
     };
 
     const handleEditTask = async (taskData) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedTasks = result.data.tasks.map(t =>
-                    t.id === editingTask.id ? { ...t, ...taskData } : t
-                );
+            const data = {
+                title: taskData.title,
+                description: taskData.description || null
+            };
 
-                result.data.tasks = updatedTasks;
-                await dataAPI.saveData(result.data);
-                loadSidebarData();
+            const result = await updateTask(editingTask.id, data);
+            
+            if (result.success) {
                 setEditingTask(null);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error editing task:', error);
+            alert('حدث خطأ أثناء تعديل المهمة');
         }
     };
 
     const handleDeleteTask = async (taskId) => {
-        try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedTasks = result.data.tasks.filter(t => t.id !== taskId);
-                result.data.tasks = updatedTasks;
+        if (!confirm('هل أنت متأكد من حذف هذه المهمة؟')) return;
 
-                await dataAPI.saveData(result.data);
-                loadSidebarData();
+        try {
+            const result = await deleteTask(taskId);
+            
+            if (result.success) {
                 setViewingTask(null);
                 setEditingTask(null);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error deleting task:', error);
+            alert('حدث خطأ أثناء حذف المهمة');
         }
     };
 
     const handleToggleReminder = async (reminderId) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedReminders = result.data.reminders.map(r =>
-                    r.id === reminderId ? { ...r, isActive: !r.isActive } : r
-                );
-
-                result.data.reminders = updatedReminders;
-                await dataAPI.saveData(result.data);
-                loadSidebarData();
-            }
+            await toggleReminder(reminderId);
+            // لا حاجة لاستدعاء loadSidebarData - سيتم التحديث تلقائياً عبر useEffect
         } catch (error) {
             console.error('Error toggling reminder:', error);
         }
     };
 
-    const handleDeleteReminder = async (reminderId) => {
+    const handleDeleteReminder = async () => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedReminders = result.data.reminders.filter(r => r.id !== reminderId);
-                result.data.reminders = updatedReminders;
-
-                await dataAPI.saveData(result.data);
-                loadSidebarData();
-                setViewingReminder(null);
-            }
+            if (!viewingReminder) return;
+            
+            await deleteReminder(viewingReminder.id);
+            setViewingReminder(null);
+            // لا حاجة لاستدعاء loadSidebarData - سيتم التحديث تلقائياً عبر useEffect
         } catch (error) {
             console.error('Error deleting reminder:', error);
         }
@@ -564,8 +666,8 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
                             <div className="sidebar-section-header">
                                 <div className="sidebar-section-title">
                                     التذكيرات
-                                    {reminders.length > 0 && (
-                                        <span className="sidebar-count">{reminders.length}</span>
+                                    {sidebarReminders.length > 0 && (
+                                        <span className="sidebar-count">{sidebarReminders.length}</span>
                                     )}
                                 </div>
                                 <button 
@@ -576,11 +678,11 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
                                 </button>
                             </div>
                             <div className="sidebar-section-content">
-                                {reminders.length > 0 ? (
+                                {sidebarReminders.length > 0 ? (
                                     <>
                                         <div className="agenda">
-                                            {reminders.map(reminder => {
-                                                const state = getReminderState(reminder.endDate);
+                                            {sidebarReminders.map(reminder => {
+                                                const state = getReminderState(reminder.reminder_date);
                                                 return (
                                                     <button
                                                         key={reminder.id}
@@ -596,7 +698,7 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
                                                     >
                                                         <div>
                                                             <div className="rem-title">{reminder.title}</div>
-                                                            <div className="rem-date">{formatDate(reminder.endDate)}</div>
+                                                            <div className="rem-date">{formatDate(reminder.reminder_date)}</div>
                                                         </div>
                                                         <span className="state">{state.text}</span>
                                                     </button>
@@ -639,8 +741,8 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
                             <div className="sidebar-section-header">
                                 <div className="sidebar-section-title">
                                     المهام
-                                    {tasks.length > 0 && (
-                                        <span className="sidebar-count">{tasks.length}</span>
+                                    {sidebarTasks.length > 0 && (
+                                        <span className="sidebar-count">{sidebarTasks.length}</span>
                                     )}
                                 </div>
                                 <button 
@@ -651,8 +753,8 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
                                 </button>
                             </div>
                             <div className="sidebar-section-content">
-                                {tasks.length > 0 ? (
-                                    tasks.map((task, index) => (
+                                {sidebarTasks.length > 0 ? (
+                                    sidebarTasks.map((task, index) => (
                                         <div
                                             key={task.id}
                                             className={`task ${task.isCompleted ? 'done' : ''}`}
@@ -663,7 +765,7 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
                                                 cursor: 'pointer',
                                                 fontFamily: 'inherit',
                                                 width: '100%',
-                                                marginBottom: index < tasks.length - 1 ? '8px' : '0'
+                                                marginBottom: index < sidebarTasks.length - 1 ? '8px' : '0'
                                             }}
                                             onClick={() => setViewingTask(task)}
                                             role="button"
@@ -691,7 +793,7 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
                                             <div className="taskcopy">
                                                 <b>{task.title}</b>
                                                 <div className="meta">
-                                                    موعد التسليم · {new Date(task.createdAt).toLocaleDateString('ar-EG', {
+                                                    موعد التسليم · {new Date(task.created_at).toLocaleDateString('ar-EG', {
                                                         day: 'numeric',
                                                         month: 'long'
                                                     })}
@@ -749,7 +851,7 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
                                                     style={{ background: list.color || '#3478ed' }}
                                                 ></span>
                                                 <b>{list.name}</b>
-                                                <span className="num">{list.faxes?.length || 0}</span>
+                                                <span className="num">{list.items_count || 0}</span>
                                             </button>
                                         ))}
                                     </div>
@@ -794,6 +896,10 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
                 <ReminderDetailModal
                     reminder={viewingReminder}
                     onClose={() => setViewingReminder(null)}
+                    onEdit={() => {
+                        setEditingReminder(viewingReminder);
+                        setViewingReminder(null);
+                    }}
                     onToggle={handleToggleReminder}
                     onDelete={handleDeleteReminder}
                 />
@@ -802,7 +908,58 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
             {addingReminder && (
                 <AddReminderModal
                     onClose={() => setAddingReminder(false)}
-                    onAdd={loadSidebarData}
+                    onSave={async (formData) => {
+                        try {
+                            const reminderData = {
+                                title: formData.title,
+                                description: formData.description || null,
+                                reminder_date: formData.reminderDate,
+                                filtered_fax_id: formData.linkedFilteredFaxId || null,
+                                original_fax_id: formData.linkedOriginalFaxId || null,
+                                is_active: true
+                            };
+
+                            const result = await createReminder(reminderData);
+                            
+                            if (result.success) {
+                                setAddingReminder(false);
+                            } else {
+                                alert('فشل في إضافة التذكير: ' + (result.error || 'خطأ غير معروف'));
+                            }
+                        } catch (error) {
+                            console.error('Error creating reminder:', error);
+                            alert('حدث خطأ أثناء إضافة التذكير');
+                        }
+                    }}
+                />
+            )}
+
+            {editingReminder && (
+                <EditReminderModal
+                    reminder={editingReminder}
+                    onClose={() => setEditingReminder(null)}
+                    onSave={async (formData) => {
+                        try {
+                            const reminderData = {
+                                title: formData.title,
+                                description: formData.description || null,
+                                reminder_date: formData.reminderDate,
+                                filtered_fax_id: formData.linkedFilteredFaxId || null,
+                                original_fax_id: formData.linkedOriginalFaxId || null
+                            };
+
+                            const result = await updateReminder(editingReminder.id, reminderData);
+                            
+                            if (result.success) {
+                                setEditingReminder(null);
+                            } else {
+                                alert('فشل في تحديث التذكير: ' + (result.error || 'خطأ غير معروف'));
+                            }
+                        } catch (error) {
+                            console.error('Error updating reminder:', error);
+                            alert('حدث خطأ أثناء تحديث التذكير');
+                        }
+                    }}
                 />
             )}
 
@@ -830,7 +987,7 @@ function Sidebar({ onSectionChange, onShowListDetails, onOpenPinnedFolder, onSet
             {addingTask && (
                 <AddTaskModal
                     onClose={() => setAddingTask(false)}
-                    onAdd={loadSidebarData}
+                    onSave={handleAddTask}
                 />
             )}
 

@@ -4,6 +4,7 @@ import './TemplateDetailModal.css';
 const TemplateDetailModal = ({ template, isOpen, onClose, onUseTemplate, onDownloadTemplate }) => {
     const [currentZoom, setCurrentZoom] = useState(100);
     const [currentPage, setCurrentPage] = useState(1);
+    const [isUsing, setIsUsing] = useState(false);
     const totalPages = 2;
 
     useEffect(() => {
@@ -63,9 +64,16 @@ const TemplateDetailModal = ({ template, isOpen, onClose, onUseTemplate, onDownl
         }
     };
 
-    const handleUse = () => {
+    const handleUse = async () => {
         if (onUseTemplate) {
-            onUseTemplate(template);
+            setIsUsing(true);
+            try {
+                await onUseTemplate(template);
+            } catch (error) {
+                console.error('Error using template:', error);
+            } finally {
+                setIsUsing(false);
+            }
         }
     };
 
@@ -75,15 +83,31 @@ const TemplateDetailModal = ({ template, isOpen, onClose, onUseTemplate, onDownl
         }
     };
 
-    const formatFileSize = (fileName) => {
-        // محاكاة حجم الملف - يمكن استبداله بحجم حقيقي
-        return '42.8 KB';
+    const formatFileSize = (sizeBytes) => {
+        if (!sizeBytes || sizeBytes === 0) return 'غير معروف';
+        
+        const kb = sizeBytes / 1024;
+        if (kb < 1024) {
+            return `${kb.toFixed(1)} KB`;
+        }
+        
+        const mb = kb / 1024;
+        return `${mb.toFixed(1)} MB`;
     };
 
     const formatDate = (dateString) => {
-        if (!dateString) return '8 نوفمبر 2026';
+        if (!dateString) return 'غير متوفر';
         const date = new Date(dateString);
         return date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' });
+    };
+
+    const getFileTypeName = () => {
+        const extension = template.extension?.toLowerCase() || '';
+        
+        if (extension === '.pdf') return 'PDF';
+        if (extension === '.docx') return 'Word';
+        
+        return 'مستند';
     };
 
     return (
@@ -93,7 +117,7 @@ const TemplateDetailModal = ({ template, isOpen, onClose, onUseTemplate, onDownl
                 <header className="template-modal-header">
                     <div className="modal-heading">
                         <span id="modalTemplateName">{template.name}</span>
-                        <span className="doc-badge">{template.fileType}</span>
+                        <span className="doc-badge">{template.extension?.replace('.', '').toUpperCase()}</span>
                     </div>
                     <button className="modal-close" onClick={onClose} title="إغلاق">
                         &times;
@@ -107,25 +131,25 @@ const TemplateDetailModal = ({ template, isOpen, onClose, onUseTemplate, onDownl
                         <div className="details-label">تفاصيل القالب</div>
                         <h3 id="detailTemplateName">{template.name}</h3>
                         <p className="details-description">
-                            ملف {template.fileType === 'DOCX' ? 'Word' : template.fileType === 'XLSX' ? 'Excel' : template.fileType === 'PPTX' ? 'PowerPoint' : 'PDF'} قابل للتعديل والاستخدام لإنشاء المستندات.
+                            ملف {getFileTypeName()} قابل للتعديل والاستخدام لإنشاء المستندات.
                         </p>
 
                         <div className="details-list">
                             <div className="detail-row">
                                 <span>نوع الملف</span>
-                                <strong>{template.fileType}</strong>
+                                <strong>{template.extension?.replace('.', '').toUpperCase()}</strong>
                             </div>
                             <div className="detail-row">
                                 <span>حجم الملف</span>
-                                <strong>{formatFileSize(template.fileName)}</strong>
+                                <strong>{formatFileSize(template.size_bytes)}</strong>
                             </div>
                             <div className="detail-row">
-                                <span>المجلد</span>
-                                <strong>القوالب العامة</strong>
+                                <span>اسم الملف</span>
+                                <strong>{template.file_name || template.name}</strong>
                             </div>
                             <div className="detail-row">
                                 <span>تاريخ الإضافة</span>
-                                <strong>{formatDate(template.createdAt)}</strong>
+                                <strong>{formatDate(template.created_at)}</strong>
                             </div>
                             <div className="detail-row">
                                 <span>الحالة</span>
@@ -140,8 +164,12 @@ const TemplateDetailModal = ({ template, isOpen, onClose, onUseTemplate, onDownl
 
                         {/* Actions */}
                         <div className="details-actions">
-                            <button className="btn-primary" onClick={handleUse}>
-                                استخدام القالب ↗
+                            <button 
+                                className="btn-primary" 
+                                onClick={handleUse}
+                                disabled={isUsing}
+                            >
+                                {isUsing ? 'جاري الاستنساخ...' : 'استخدام القالب ↗'}
                             </button>
                             <button className="btn-secondary" onClick={handleDownload}>
                                 تنزيل الملف ↓

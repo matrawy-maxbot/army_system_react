@@ -396,6 +396,15 @@ class OriginalFaxesRepository {
       throw new Error(`Failed to update uploaded_at: ${error.message}`);
     }
   }
+  
+  /**
+   * Check if original fax exists
+   * @param {number} id - Original fax ID
+   * @returns {boolean} True if exists
+   */
+  exists(id) {
+    const query = this.db.prepare('SELECT 1 FROM original_faxes WHERE id = ?');
+    return query.get(id) !== undefined;
+  }
 }
-
 export default OriginalFaxesRepository;

@@ -14,7 +14,7 @@ export function registerRepliesHandlers(repliesController) {
     const { filtered_fax_id, file_id, name, template_id, status, note } = data;
     return await repliesController.createReply(
       filtered_fax_id,
-      file_id,
+      file_id || null,
       name,
       template_id,
       status,

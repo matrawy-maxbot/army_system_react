@@ -4,13 +4,13 @@
  */
 
 import { useState, useEffect } from 'react';
-import { useAppState } from '../../context/AppStateContext';
+import { useArchive } from '../../context/ArchiveContext';
 import Modal from '../common/Modal';
 import Input from '../common/Input';
 import Button from '../common/Button';
 
 const AddFolderModal = ({ isOpen, onClose, categoryId }) => {
-  const { appState, setAppState, saveData } = useAppState();
+  const { categories, createFolder } = useArchive();
   const [folderName, setFolderName] = useState('');
   const [folderDescription, setFolderDescription] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState(categoryId);
@@ -38,31 +38,17 @@ const AddFolderModal = ({ isOpen, onClose, categoryId }) => {
     setError('');
 
     try {
-      const newFolder = {
-        id: Date.now(),
+      const result = await createFolder({
         name: folderName.trim(),
-        description: folderDescription.trim(),
-        categoryId: selectedCategoryId,
-        files: []
-      };
-
-      const updatedCategories = appState.archiveCategories.map(cat => {
-        if (cat.id === selectedCategoryId) {
-          return {
-            ...cat,
-            folders: [...(cat.folders || []), newFolder]
-          };
-        }
-        return cat;
+        description: folderDescription.trim() || null,
+        category_id: selectedCategoryId
       });
 
-      setAppState({
-        ...appState,
-        archiveCategories: updatedCategories
-      });
-
-      await saveData();
-      handleClose();
+      if (result.success) {
+        handleClose();
+      } else {
+        setError(result.error || 'حدث خطأ أثناء إضافة المجلد');
+      }
     } catch (err) {
       console.error('Error adding folder:', err);
       setError('حدث خطأ أثناء إضافة المجلد');
@@ -127,7 +113,7 @@ const AddFolderModal = ({ isOpen, onClose, categoryId }) => {
             }}
           >
             <option value="">اختر الفئة...</option>
-            {appState.archiveCategories?.map(cat => (
+            {categories?.map(cat => (
               <option key={cat.id} value={cat.id}>{cat.name}</option>
             ))}
           </select>

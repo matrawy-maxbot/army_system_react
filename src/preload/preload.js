@@ -128,6 +128,68 @@ contextBridge.exposeInMainWorld('api', {
     getItemLists: (data) => ipcRenderer.invoke('lists:get-item-lists', data)
   },
 
+  // Reminders API
+  reminders: {
+    create: (data) => ipcRenderer.invoke('reminders:create', data),
+    getById: (id) => ipcRenderer.invoke('reminders:getById', id),
+    getAll: (options) => ipcRenderer.invoke('reminders:getAll', options),
+    getByOriginalFax: (originalFaxId) => ipcRenderer.invoke('reminders:getByOriginalFax', originalFaxId),
+    getByFilteredFax: (filteredFaxId) => ipcRenderer.invoke('reminders:getByFilteredFax', filteredFaxId),
+    getStandalone: () => ipcRenderer.invoke('reminders:getStandalone'),
+    update: (id, data) => ipcRenderer.invoke('reminders:update', id, data),
+    toggleActive: (id) => ipcRenderer.invoke('reminders:toggleActive', id),
+    delete: (id) => ipcRenderer.invoke('reminders:delete', id),
+    addAttachment: (reminderId, fileId, sortOrder) => ipcRenderer.invoke('reminders:addAttachment', reminderId, fileId, sortOrder),
+    getAttachments: (reminderId) => ipcRenderer.invoke('reminders:getAttachments', reminderId),
+    removeAttachment: (attachmentId) => ipcRenderer.invoke('reminders:removeAttachment', attachmentId),
+    reorderAttachments: (reminderId, updates) => ipcRenderer.invoke('reminders:reorderAttachments', reminderId, updates),
+    getByDateRange: (startDate, endDate) => ipcRenderer.invoke('reminders:getByDateRange', startDate, endDate),
+    getActiveToday: () => ipcRenderer.invoke('reminders:getActiveToday')
+  },
+
+  // Tasks API
+  tasks: {
+    create: (data) => ipcRenderer.invoke('tasks:create', data),
+    getById: (id) => ipcRenderer.invoke('tasks:getById', id),
+    getAll: (options) => ipcRenderer.invoke('tasks:getAll', options),
+    getCompleted: () => ipcRenderer.invoke('tasks:getCompleted'),
+    getPending: () => ipcRenderer.invoke('tasks:getPending'),
+    update: (id, data) => ipcRenderer.invoke('tasks:update', id, data),
+    toggleCompletion: (id) => ipcRenderer.invoke('tasks:toggleCompletion', id),
+    delete: (id) => ipcRenderer.invoke('tasks:delete', id),
+    updateSortOrder: (id, sortOrder) => ipcRenderer.invoke('tasks:updateSortOrder', id, sortOrder),
+    bulkUpdateSortOrder: (items) => ipcRenderer.invoke('tasks:bulkUpdateSortOrder', items),
+    getStatistics: () => ipcRenderer.invoke('tasks:getStatistics')
+  },
+
+  // Archive API
+  archive: {
+    // Categories
+    createCategory: (data) => ipcRenderer.invoke('archive:createCategory', data),
+    getCategoryById: (id) => ipcRenderer.invoke('archive:getCategoryById', id),
+    getAllCategories: (options) => ipcRenderer.invoke('archive:getAllCategories', options),
+    getCategoryWithStats: (id) => ipcRenderer.invoke('archive:getCategoryWithStats', id),
+    getAllCategoriesWithStats: (options) => ipcRenderer.invoke('archive:getAllCategoriesWithStats', options),
+    updateCategory: (id, data) => ipcRenderer.invoke('archive:updateCategory', id, data),
+    deleteCategory: (id) => ipcRenderer.invoke('archive:deleteCategory', id),
+    bulkUpdateCategorySortOrder: (items) => ipcRenderer.invoke('archive:bulkUpdateCategorySortOrder', items),
+    
+    // Folders
+    createFolder: (data) => ipcRenderer.invoke('archive:createFolder', data),
+    getFolderById: (id) => ipcRenderer.invoke('archive:getFolderById', id),
+    getAllFolders: (options) => ipcRenderer.invoke('archive:getAllFolders', options),
+    getFoldersByCategory: (categoryId, options) => ipcRenderer.invoke('archive:getFoldersByCategory', categoryId, options),
+    getFolderWithStats: (id) => ipcRenderer.invoke('archive:getFolderWithStats', id),
+    getAllFoldersWithStats: (options) => ipcRenderer.invoke('archive:getAllFoldersWithStats', options),
+    updateFolder: (id, data) => ipcRenderer.invoke('archive:updateFolder', id, data),
+    deleteFolder: (id) => ipcRenderer.invoke('archive:deleteFolder', id),
+    bulkUpdateFolderSortOrder: (items) => ipcRenderer.invoke('archive:bulkUpdateFolderSortOrder', items),
+    
+    // General
+    getCategoryTree: (options) => ipcRenderer.invoke('archive:getCategoryTree', options),
+    getArchiveStatistics: () => ipcRenderer.invoke('archive:getArchiveStatistics')
+  },
+
   // Window API
   window: {
     minimize: () => ipcRenderer.send('window:minimize'),

@@ -74,10 +74,10 @@ export default function createFilteredFaxesRoutes(filteredFaxesController) {
   });
 
   /**
-   * GET /api/filtered-faxes/by-original-fax/:originalFaxId
+   * GET /api/filtered-faxes/by-original/:originalFaxId
    * Get all filtered faxes for an original fax
    */
-  router.get('/by-original-fax/:originalFaxId', async (req, res) => {
+  router.get('/by-original/:originalFaxId', async (req, res) => {
     try {
       const originalFaxId = parseInt(req.params.originalFaxId);
       
@@ -89,6 +89,36 @@ export default function createFilteredFaxesRoutes(filteredFaxesController) {
       }
 
       const result = await filteredFaxesController.getByOriginalFaxId(originalFaxId);
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: error.message
+      });
+    }
+  });
+
+  /**
+   * GET /api/filtered-faxes/unused-pages/:originalFaxId
+   * Get unused pages for an original fax
+   */
+  router.get('/unused-pages/:originalFaxId', async (req, res) => {
+    try {
+      const originalFaxId = parseInt(req.params.originalFaxId);
+      
+      if (isNaN(originalFaxId)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid original_fax_id'
+        });
+      }
+
+      const result = await filteredFaxesController.getUnusedPages(originalFaxId);
+
+      if (!result.success) {
+        return res.status(404).json(result);
+      }
+
       res.json(result);
     } catch (error) {
       res.status(500).json({
@@ -135,23 +165,72 @@ export default function createFilteredFaxesRoutes(filteredFaxesController) {
    */
   router.put('/:id', async (req, res) => {
     try {
+      console.log('[FilteredFaxesRoutes] PUT /:id called');
       const id = parseInt(req.params.id);
+      console.log('[FilteredFaxesRoutes] ID:', id);
+      console.log('[FilteredFaxesRoutes] Body:', JSON.stringify(req.body, null, 2));
       
       if (isNaN(id)) {
+        console.error('[FilteredFaxesRoutes] Invalid ID!');
         return res.status(400).json({
           success: false,
           error: 'Invalid ID'
         });
       }
 
+      console.log('[FilteredFaxesRoutes] Calling controller...');
       const result = await filteredFaxesController.updateFilteredFax(id, req.body);
+      console.log('[FilteredFaxesRoutes] Controller result:', result);
 
       if (!result.success) {
+        console.log('[FilteredFaxesRoutes] Update failed, returning 400');
         return res.status(400).json(result);
       }
 
+      console.log('[FilteredFaxesRoutes] Update succeeded, returning result');
       res.json(result);
     } catch (error) {
+      console.error('[FilteredFaxesRoutes] Error:', error);
+      res.status(500).json({
+        success: false,
+        error: error.message
+      });
+    }
+  });
+
+  /**
+   * PATCH /api/filtered-faxes/:id
+   * Update filtered fax (alias for PUT)
+   * Body: { name?, note? }
+   */
+  router.patch('/:id', async (req, res) => {
+    try {
+      console.log('[FilteredFaxesRoutes] PATCH /:id called');
+      const id = parseInt(req.params.id);
+      console.log('[FilteredFaxesRoutes] ID:', id);
+      console.log('[FilteredFaxesRoutes] Body:', JSON.stringify(req.body, null, 2));
+      
+      if (isNaN(id)) {
+        console.error('[FilteredFaxesRoutes] Invalid ID!');
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid ID'
+        });
+      }
+
+      console.log('[FilteredFaxesRoutes] Calling controller...');
+      const result = await filteredFaxesController.updateFilteredFax(id, req.body);
+      console.log('[FilteredFaxesRoutes] Controller result:', result);
+
+      if (!result.success) {
+        console.log('[FilteredFaxesRoutes] Update failed, returning 400');
+        return res.status(400).json(result);
+      }
+
+      console.log('[FilteredFaxesRoutes] Update succeeded, returning result');
+      res.json(result);
+    } catch (error) {
+      console.error('[FilteredFaxesRoutes] Error:', error);
       res.status(500).json({
         success: false,
         error: error.message
@@ -174,14 +253,19 @@ export default function createFilteredFaxesRoutes(filteredFaxesController) {
         });
       }
 
+      console.log('[FilteredFaxesRoutes] Deleting filtered fax:', id);
       const result = await filteredFaxesController.deleteFilteredFax(id);
+      console.log('[FilteredFaxesRoutes] Delete result:', result);
 
       if (!result.success) {
+        console.log('[FilteredFaxesRoutes] Delete failed, returning 400');
         return res.status(400).json(result);
       }
 
+      console.log('[FilteredFaxesRoutes] Delete succeeded, returning 200');
       res.json(result);
     } catch (error) {
+      console.error('[FilteredFaxesRoutes] Error:', error);
       res.status(500).json({
         success: false,
         error: error.message

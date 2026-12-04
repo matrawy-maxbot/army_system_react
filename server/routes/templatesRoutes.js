@@ -92,11 +92,11 @@ export default function createTemplatesRoutes(templatesController) {
   });
 
   /**
-   * PUT /api/templates/:id
+   * PATCH /api/templates/:id
    * Update template
    * Body: { name?, sort_order? }
    */
-  router.put('/:id', async (req, res) => {
+  router.patch('/:id', async (req, res) => {
     try {
       const id = parseInt(req.params.id);
       
@@ -153,20 +153,22 @@ export default function createTemplatesRoutes(templatesController) {
   });
 
   /**
-   * PUT /api/templates/sort-order
+   * POST /api/templates/sort-order
    * Update sort order for multiple templates
-   * Body: [{ id, order }, ...]
+   * Body: { template_orders: [{ id, order }, ...] }
    */
-  router.put('/sort-order', async (req, res) => {
+  router.post('/sort-order', async (req, res) => {
     try {
-      if (!Array.isArray(req.body)) {
+      const { template_orders } = req.body;
+      
+      if (!Array.isArray(template_orders)) {
         return res.status(400).json({
           success: false,
-          error: 'Body must be an array of { id, order } objects'
+          error: 'template_orders must be an array of { id, order } objects'
         });
       }
 
-      const result = await templatesController.updateSortOrder(req.body);
+      const result = await templatesController.updateSortOrder(template_orders);
 
       if (!result.success) {
         return res.status(400).json(result);
@@ -197,6 +199,37 @@ export default function createTemplatesRoutes(templatesController) {
       }
 
       const result = await templatesController.getRepliesUsingTemplate(id);
+
+      if (!result.success) {
+        return res.status(404).json(result);
+      }
+
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: error.message
+      });
+    }
+  });
+
+  /**
+   * POST /api/templates/:id/clone
+   * Clone a template file to copies folder
+   * Creates a copy in storage/copies/[year]/[month]/[day]/
+   */
+  router.post('/:id/clone', async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      
+      if (isNaN(id)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Invalid ID'
+        });
+      }
+
+      const result = await templatesController.cloneTemplate(id);
 
       if (!result.success) {
         return res.status(404).json(result);

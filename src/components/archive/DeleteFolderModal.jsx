@@ -4,30 +4,29 @@
  */
 
 import { useState } from 'react';
-import { useAppState } from '../../context/AppStateContext';
-import { electronAPI } from '../../services';
+import { useArchive } from '../../context/ArchiveContext';
 import Modal from '../common/Modal';
 import Button from '../common/Button';
 
 const DeleteFolderModal = ({ isOpen, onClose, folderId }) => {
-  const { appState, setAppState, saveData } = useAppState();
+  const { getFolderById, getCategoryById, getFolderWithStats, deleteFolder } = useArchive();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [folderStats, setFolderStats] = useState(null);
 
-  // العثور على المجلد
-  const findFolder = () => {
-    if (!appState.archiveCategories) return null;
-    
-    for (const category of appState.archiveCategories) {
-      const folder = category.folders?.find(f => f.id === folderId);
-      if (folder) return { folder, category };
+  const folder = getFolderById(folderId);
+  const category = folder ? getCategoryById(folder.category_id) : null;
+
+  // Load folder stats when modal opens
+  useState(() => {
+    if (isOpen && folderId) {
+      getFolderWithStats(folderId).then((result) => {
+        if (result.success) {
+          setFolderStats(result.data);
+        }
+      });
     }
-    return null;
-  };
-
-  const result = findFolder();
-  const folder = result?.folder;
-  const category = result?.category;
+  }, [isOpen, folderId]);
 
   const handleDelete = async () => {
     if (!folder || !category) {
@@ -39,37 +38,13 @@ const DeleteFolderModal = ({ isOpen, onClose, folderId }) => {
     setError('');
 
     try {
-      // حذف الملفات من المجلد (اختياري - حذف الملفات الفعلية من assets)
-      if (folder.files && folder.files.length > 0) {
-        for (const file of folder.files) {
-          try {
-            if (file.path || file.name) {
-              await electronAPI.deleteFileFromAssets(file.path || file.name);
-            }
-          } catch (err) {
-            console.warn('Could not delete file:', file.name, err);
-          }
-        }
+      const result = await deleteFolder(folderId);
+
+      if (result.success) {
+        handleClose();
+      } else {
+        setError(result.error || 'حدث خطأ أثناء حذف المجلد');
       }
-
-      // حذف المجلد من الفئة
-      const updatedCategories = appState.archiveCategories.map(cat => {
-        if (cat.id === category.id) {
-          return {
-            ...cat,
-            folders: cat.folders?.filter(f => f.id !== folderId) || []
-          };
-        }
-        return cat;
-      });
-
-      setAppState({
-        ...appState,
-        archiveCategories: updatedCategories
-      });
-
-      await saveData();
-      handleClose();
     } catch (err) {
       console.error('Error deleting folder:', err);
       setError('حدث خطأ أثناء حذف المجلد');
@@ -84,6 +59,8 @@ const DeleteFolderModal = ({ isOpen, onClose, folderId }) => {
   };
 
   if (!folder) return null;
+
+  const fileCount = folderStats?.file_count || 0;
 
   return (
     <Modal isOpen={isOpen} onClose={handleClose} title="تأكيد حذف المجلد">
@@ -102,13 +79,13 @@ const DeleteFolderModal = ({ isOpen, onClose, folderId }) => {
         <p style={{ fontSize: '16px', color: '#92400e', textAlign: 'center', margin: 0 }}>
           هل أنت متأكد من حذف المجلد "<strong>{folder.name}</strong>"؟
         </p>
-        {folder.files && folder.files.length > 0 && (
+        {fileCount > 0 && (
           <p style={{ fontSize: '14px', color: '#92400e', textAlign: 'center', margin: 0 }}>
-            يحتوي المجلد على {folder.files.length} ملف سيتم حذفها أيضاً
+            يحتوي المجلد على {fileCount} ملف سيتم حذفها أيضاً
           </p>
         )}
         <p style={{ fontSize: '13px', color: '#b45309', textAlign: 'center', margin: 0 }}>
-          ملاحظة: حذف المجلد سيؤدي إلى حذف جميع الملفات الموجودة فيه
+          تحذير: هذا الإجراء لا يمكن التراجع عنه
         </p>
       </div>
 

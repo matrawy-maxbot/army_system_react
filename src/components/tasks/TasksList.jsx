@@ -1,49 +1,39 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import AddTaskModal from './AddTaskModal';
 import EditTaskModal from './EditTaskModal';
-import { dataAPI } from '../../services/electronAPI';
+import { useTasks } from '../../context/TasksContext';
 
 const TasksList = () => {
-    const [tasks, setTasks] = useState([]);
+    const { 
+        tasks: allTasks, 
+        loading,
+        statistics,
+        createTask, 
+        updateTask, 
+        toggleTask, 
+        deleteTask 
+    } = useTasks();
+    
     const [filter, setFilter] = useState('all');
     const [searchQuery, setSearchQuery] = useState('');
     const [sortNewest, setSortNewest] = useState(true);
     const [showAddModal, setShowAddModal] = useState(false);
     const [editingTask, setEditingTask] = useState(null);
 
-    useEffect(() => {
-        loadTasks();
-    }, []);
-
-    const loadTasks = async () => {
-        try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data && result.data.tasks) {
-                setTasks(result.data.tasks || []);
-            }
-        } catch (error) {
-            console.error('Error loading tasks:', error);
-        }
-    };
-
     const handleAddTask = async (taskData) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const newTask = {
-                    id: Date.now(),
-                    ...taskData,
-                    isCompleted: false,
-                    createdAt: new Date().toISOString(),
-                    completedAt: null
-                };
+            const data = {
+                title: taskData.title,
+                description: taskData.description || null,
+                is_completed: false
+            };
 
-                const updatedTasks = [...(result.data.tasks || []), newTask];
-                result.data.tasks = updatedTasks;
-
-                await dataAPI.saveData(result.data);
-                loadTasks();
+            const result = await createTask(data);
+            
+            if (result.success) {
                 setShowAddModal(false);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error adding task:', error);
@@ -53,16 +43,17 @@ const TasksList = () => {
 
     const handleEditTask = async (taskData) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedTasks = result.data.tasks.map(t =>
-                    t.id === editingTask.id ? { ...t, ...taskData } : t
-                );
+            const data = {
+                title: taskData.title,
+                description: taskData.description || null
+            };
 
-                result.data.tasks = updatedTasks;
-                await dataAPI.saveData(result.data);
-                loadTasks();
+            const result = await updateTask(editingTask.id, data);
+            
+            if (result.success) {
                 setEditingTask(null);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error editing task:', error);
@@ -72,23 +63,10 @@ const TasksList = () => {
 
     const handleToggleTask = async (taskId) => {
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedTasks = result.data.tasks.map(t => {
-                    if (t.id === taskId) {
-                        const isCompleted = !t.isCompleted;
-                        return {
-                            ...t,
-                            isCompleted,
-                            completedAt: isCompleted ? new Date().toISOString() : null
-                        };
-                    }
-                    return t;
-                });
-
-                result.data.tasks = updatedTasks;
-                await dataAPI.saveData(result.data);
-                loadTasks();
+            const result = await toggleTask(taskId);
+            
+            if (!result.success) {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error toggling task:', error);
@@ -100,14 +78,12 @@ const TasksList = () => {
         if (!confirm('هل أنت متأكد من حذف هذه المهمة؟')) return;
 
         try {
-            const result = await dataAPI.loadData();
-            if (result.success && result.data) {
-                const updatedTasks = result.data.tasks.filter(t => t.id !== taskId);
-                result.data.tasks = updatedTasks;
-
-                await dataAPI.saveData(result.data);
-                loadTasks();
+            const result = await deleteTask(taskId);
+            
+            if (result.success) {
                 setEditingTask(null);
+            } else {
+                alert('حدث خطأ: ' + result.error);
             }
         } catch (error) {
             console.error('Error deleting task:', error);
@@ -135,7 +111,7 @@ const TasksList = () => {
     };
 
     const getFilteredAndSortedTasks = () => {
-        let filtered = [...tasks];
+        let filtered = [...allTasks];
 
         // فلترة حسب الحالة
         if (filter === 'open') {
@@ -154,15 +130,19 @@ const TasksList = () => {
         }
 
         // ترتيب
-        filtered.sort((a, b) => sortNewest ? b.id - a.id : a.id - b.id);
+        filtered.sort((a, b) => {
+            const dateA = new Date(a.created_at);
+            const dateB = new Date(b.created_at);
+            return sortNewest ? dateB - dateA : dateA - dateB;
+        });
 
         return filtered;
     };
 
     const filteredTasks = getFilteredAndSortedTasks();
-    const totalCount = tasks.length;
-    const openCount = tasks.filter(t => !t.isCompleted).length;
-    const doneCount = tasks.filter(t => t.isCompleted).length;
+    const totalCount = statistics.total;
+    const openCount = statistics.pending;
+    const doneCount = statistics.completed;
     const progressPercent = totalCount > 0 ? (doneCount / totalCount) * 100 : 0;
 
     return (
@@ -256,7 +236,7 @@ const TasksList = () => {
                                 )}
                             </div>
                             <div className="task-meta">
-                                <span>{getRelativeDate(task.createdAt)}</span>
+                                <span>{getRelativeDate(task.created_at)}</span>
                                 <span className={`task-status ${task.isCompleted ? 'done' : ''}`}>
                                     {task.isCompleted ? 'مكتملة' : 'قيد التنفيذ'}
                                 </span>

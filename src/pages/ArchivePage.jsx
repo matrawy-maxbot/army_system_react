@@ -4,10 +4,11 @@
  */
 
 import { useState } from 'react';
-import { useAppState } from '../context/AppStateContext';
+import { useArchive } from '../context/ArchiveContext';
 import {
   ArchiveGrid,
   AddArchiveCategoryModal,
+  EditCategoryModal,
   AddFolderModal,
   FolderViewModal,
   EditFolderModal,
@@ -17,8 +18,9 @@ import {
 import './ArchivePage.css';
 
 const ArchivePage = () => {
-  const { appState, setAppState, saveData } = useAppState();
+  const { categories, loading, updateFolder } = useArchive();
   const [showAddCategoryModal, setShowAddCategoryModal] = useState(false);
+  const [showEditCategoryModal, setShowEditCategoryModal] = useState(false);
   const [showAddFolderModal, setShowAddFolderModal] = useState(false);
   const [showFolderViewModal, setShowFolderViewModal] = useState(false);
   const [showEditFolderModal, setShowEditFolderModal] = useState(false);
@@ -28,6 +30,11 @@ const ArchivePage = () => {
   
   const [selectedCategoryId, setSelectedCategoryId] = useState(null);
   const [selectedFolderId, setSelectedFolderId] = useState(null);
+
+  const handleEditCategory = (categoryId) => {
+    setSelectedCategoryId(categoryId);
+    setShowEditCategoryModal(true);
+  };
 
   const handleAddFolder = (categoryId) => {
     setSelectedCategoryId(categoryId);
@@ -40,25 +47,21 @@ const ArchivePage = () => {
   };
 
   const handlePinFolder = async (folder) => {
-    // Toggle pin state
-    const updatedCategories = appState.archiveCategories.map(category => {
-      if (category.folders) {
-        return {
-          ...category,
-          folders: category.folders.map(f => 
-            f.id === folder.id ? { ...f, isPinned: !f.isPinned } : f
-          )
-        };
+    try {
+      const result = await updateFolder(folder.id, {
+        is_pinned: folder.is_pinned ? 0 : 1
+      });
+
+      if (result.success) {
+        // إطلاق حدث لتحديث Sidebar
+        window.dispatchEvent(new CustomEvent('pinnedItemsChanged'));
+      } else {
+        alert('فشل في تحديث حالة التثبيت: ' + result.error);
       }
-      return category;
-    });
-
-    setAppState({
-      ...appState,
-      archiveCategories: updatedCategories
-    });
-
-    await saveData();
+    } catch (err) {
+      console.error('Error toggling folder pin:', err);
+      alert('حدث خطأ أثناء تحديث حالة التثبيت');
+    }
   };
 
   const handleEditFolder = (folderId) => {
@@ -109,24 +112,39 @@ const ArchivePage = () => {
         <button 
           className="primary-btn"
           onClick={() => setShowAddCategoryModal(true)}
+          disabled={loading}
         >
           + إضافة فئة أرشيف
         </button>
       </div>
 
       <div className="archive-content">
-        <ArchiveGrid
-          searchQuery={searchQuery}
-          onAddFolder={handleAddFolder}
-          onOpenFolder={handleOpenFolder}
-          onPinFolder={handlePinFolder}
-        />
+        {loading ? (
+          <div className="archive-loading">جاري التحميل...</div>
+        ) : (
+          <ArchiveGrid
+            searchQuery={searchQuery}
+            onAddFolder={handleAddFolder}
+            onOpenFolder={handleOpenFolder}
+            onPinFolder={handlePinFolder}
+            onEditCategory={handleEditCategory}
+          />
+        )}
       </div>
 
       {/* Modals */}
       <AddArchiveCategoryModal
         isOpen={showAddCategoryModal}
         onClose={() => setShowAddCategoryModal(false)}
+      />
+
+      <EditCategoryModal
+        isOpen={showEditCategoryModal}
+        onClose={() => {
+          setShowEditCategoryModal(false);
+          setSelectedCategoryId(null);
+        }}
+        categoryId={selectedCategoryId}
       />
 
       <AddFolderModal

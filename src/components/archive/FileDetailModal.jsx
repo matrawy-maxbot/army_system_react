@@ -3,34 +3,36 @@
  * نافذة عرض تفاصيل الملف - Minimal Enterprise UX
  */
 
-import { useState } from 'react';
-import { useAppState } from '../../context/AppStateContext';
-import { electronAPI } from '../../services';
+import { useState, useEffect } from 'react';
+import filesAPI from '../../services/filesAPI';
 import AddToListsModal from '../common/AddToListsModal';
 import './FileDetailModal.css';
 
 const FileDetailModal = ({ file, onClose, onUpdate }) => {
-  const { appState, setAppState, saveData } = useAppState();
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showAddToListsModal, setShowAddToListsModal] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [currentFile, setCurrentFile] = useState(file);
 
-  if (!file) return null;
+  // Update currentFile when file prop changes
+  useEffect(() => {
+    setCurrentFile(file);
+  }, [file]);
 
-  // التحقق من وجود الملف في أي قائمة
-  const isInAnyList = () => {
-    const lists = appState.lists || [];
-    return lists.some(list => 
-      list.items?.some(item => 
-        item.type === 'file' && item.itemId === file.id
-      )
-    );
-  };
-
-  const fileIsInList = isInAnyList();
+  if (!currentFile) return null;
 
   const handleOpenFile = async () => {
     try {
-      await electronAPI.openDocument(file.path || file.name);
+      const result = await filesAPI.open(currentFile.id);
+      if (!result.success) {
+        // في dev mode، نحاول فتح الملف عبر endpoint خاص
+        if (filesAPI.getCurrentMode() === 'http') {
+          // فتح الملف في تاب جديد
+          window.open(`http://localhost:3001/api/files/${currentFile.id}/open`, '_blank');
+        } else {
+          alert('فشل في فتح الملف: ' + result.error);
+        }
+      }
     } catch (err) {
       console.error('Error opening file:', err);
       alert('فشل في فتح الملف');
@@ -38,70 +40,60 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
   };
 
   const handlePinFile = async () => {
-    const updatedCategories = appState.archiveCategories.map(cat => {
-      if (cat.id === file.categoryId) {
-        return {
-          ...cat,
-          folders: cat.folders.map(folder => {
-            if (folder.id === file.folderId) {
-              return {
-                ...folder,
-                files: folder.files.map(f => 
-                  f.id === file.id ? { ...f, isPinned: !f.isPinned } : f
-                )
-              };
-            }
-            return folder;
-          })
+    try {
+      setLoading(true);
+      const result = await filesAPI.togglePin(currentFile.id);
+      
+      if (result.success) {
+        // تحديث حالة الملف محلياً فوراً
+        const updatedFile = {
+          ...currentFile,
+          is_pinned: result.file?.is_pinned ?? !currentFile.is_pinned
         };
+        setCurrentFile(updatedFile);
+        
+        // إطلاق حدث لتحديث Sidebar
+        window.dispatchEvent(new CustomEvent('pinnedItemsChanged'));
+        
+        if (onUpdate) {
+          await onUpdate();
+        }
+      } else {
+        alert('فشل في تحديث حالة التثبيت: ' + result.error);
       }
-      return cat;
-    });
-
-    setAppState({
-      ...appState,
-      archiveCategories: updatedCategories
-    });
-
-    await saveData();
-    
-    if (onUpdate) {
-      await onUpdate();
+    } catch (err) {
+      console.error('Error toggling pin:', err);
+      alert('حدث خطأ أثناء تحديث حالة التثبيت');
+    } finally {
+      setLoading(false);
     }
   };
 
   const handleDeleteFile = async () => {
-    const updatedCategories = appState.archiveCategories.map(cat => {
-      if (cat.id === file.categoryId) {
-        return {
-          ...cat,
-          folders: cat.folders.map(folder => {
-            if (folder.id === file.folderId) {
-              return {
-                ...folder,
-                files: folder.files.filter(f => f.id !== file.id)
-              };
-            }
-            return folder;
-          })
-        };
+    try {
+      setLoading(true);
+      const result = await filesAPI.delete(currentFile.id);
+      
+      if (result.success) {
+        setShowDeleteModal(false);
+        
+        // إطلاق حدث لتحديث Sidebar
+        window.dispatchEvent(new CustomEvent('pinnedItemsChanged'));
+        
+        if (onUpdate) {
+          await onUpdate();
+        }
+        
+        onClose();
+      } else {
+        alert('فشل في حذف الملف: ' + result.error);
       }
-      return cat;
-    });
-
-    setAppState({
-      ...appState,
-      archiveCategories: updatedCategories
-    });
-
-    await saveData();
-    setShowDeleteModal(false);
-    
-    if (onUpdate) {
-      await onUpdate();
+    } catch (err) {
+      console.error('Error deleting file:', err);
+      alert('حدث خطأ أثناء حذف الملف');
+    } finally {
+      setLoading(false);
     }
-    
-    onClose();
   };
 
   const handleToggleFavorite = () => {
@@ -110,10 +102,21 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
 
   const handleOpenFilePath = async () => {
     try {
-      if (file.path) {
-        await electronAPI.showItemInFolder(file.path);
-      } else {
-        alert('مسار الملف غير متوفر');
+      const result = await filesAPI.showInFolder(currentFile.id);
+      
+      if (!result.success) {
+        // في dev mode، نعرض رسالة مفيدة مع المسار
+        if (filesAPI.getCurrentMode() === 'http') {
+          // جلب معلومات الملف للحصول على المسار
+          const fileInfo = await filesAPI.get(currentFile.id);
+          if (fileInfo.success && fileInfo.data?.stored_path) {
+            alert(`مسار الملف:\n${fileInfo.data.stored_path}\n\nملاحظة: فتح المجلد متاح فقط في وضع Electron`);
+          } else {
+            alert('فتح المجلد متاح فقط في وضع Electron.\nيرجى تشغيل التطبيق عبر npm start لاستخدام هذه الميزة.');
+          }
+        } else {
+          alert('فشل في فتح مسار الملف: ' + result.error);
+        }
       }
     } catch (err) {
       console.error('Error opening file path:', err);
@@ -123,53 +126,27 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
 
   const handleCloneFile = async () => {
     try {
-      const newFile = {
-        ...file,
-        id: Date.now().toString(),
-        name: `${file.name} - نسخة`,
-        originalFileName: file.originalFileName ? `${file.originalFileName.replace(/(\.[^.]+)$/, ' - نسخة$1')}` : `${file.name} - نسخة`,
-        addedAt: new Date().toISOString(),
-        isPinned: false,
-        isFavorite: false,
-        isCloned: true,
-        clonedAt: new Date().toISOString(),
-        clonedFrom: file.id,
-        clonedFromName: file.name
-      };
-
-      const updatedCategories = appState.archiveCategories.map(cat => {
-        if (cat.id === file.categoryId) {
-          return {
-            ...cat,
-            folders: cat.folders.map(folder => {
-              if (folder.id === file.folderId) {
-                return {
-                  ...folder,
-                  files: [...folder.files, newFile]
-                };
-              }
-              return folder;
-            })
-          };
-        }
-        return cat;
-      });
-
-      setAppState({
-        ...appState,
-        archiveCategories: updatedCategories
-      });
-
-      await saveData();
+      setLoading(true);
       
-      if (onUpdate) {
-        await onUpdate();
+      const result = await filesAPI.clone(currentFile.id, {
+        name: `${currentFile.name} - نسخة`,
+        folder_id: currentFile.folder_id
+      });
+      
+      if (result.success) {
+        if (onUpdate) {
+          await onUpdate();
+        }
+        
+        alert('تم استنساخ الملف بنجاح');
+      } else {
+        alert('فشل في استنساخ الملف: ' + result.error);
       }
-
-      alert('تم استنساخ الملف بنجاح');
     } catch (err) {
       console.error('Error cloning file:', err);
       alert('فشل في استنساخ الملف');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -193,11 +170,13 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
     return date.toLocaleDateString('ar-EG', {
       year: 'numeric',
       month: 'long',
-      day: 'numeric'
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
     });
   };
 
-  const extension = getFileExtension(file.originalFileName || file.name);
+  const extension = getFileExtension(currentFile.name);
   const fileType = extension === 'PDF' ? 'مستند PDF' :
                    extension === 'DOCX' || extension === 'DOC' ? 'مستند Word' :
                    extension === 'XLSX' || extension === 'XLS' ? 'جدول Excel' :
@@ -218,12 +197,12 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
           <header className="file-detail-head">
             <div className="file-head-left">
               <button 
-                className={`file-head-favorite-btn ${fileIsInList ? 'active' : ''}`}
+                className="file-head-favorite-btn"
                 aria-label="إضافة إلى قائمة"
-                title={fileIsInList ? 'موجود في قائمة' : 'إضافة إلى قائمة'}
+                title="إضافة إلى قائمة"
                 onClick={handleToggleFavorite}
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873z"></path></svg>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873z"></path></svg>
               </button>
               <h1 id="file-detail-heading">تفاصيل الملف</h1>
             </div>
@@ -241,10 +220,10 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
               <div className="file-mark">{extension}</div>
               <div className="file-identity-text">
                 <div className="file-identity-filename">
-                  {file.originalFileName || file.name}
+                  {currentFile.name}
                 </div>
                 <div className="file-identity-sub">
-                  {fileType} <span aria-hidden="true">·</span> {formatFileSize(file.size)}
+                  {fileType} <span aria-hidden="true">·</span> {formatFileSize(currentFile.size_bytes || currentFile.size)}
                 </div>
               </div>
               <div className="file-actions-wrap">
@@ -253,19 +232,21 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
                   aria-label="فتح مسار الملف"
                   title="فتح مسار الملف"
                   onClick={handleOpenFilePath}
+                  disabled={loading}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
                   </svg>
                 </button>
                 <button 
-                  className="file-action-btn pin-btn" 
-                  aria-label={file.isPinned ? 'إزالة التثبيت' : 'تثبيت في الشريط الجانبي'}
-                  title={file.isPinned ? 'إزالة التثبيت' : 'تثبيت في الشريط الجانبي'}
+                  className={`file-action-btn pin-btn ${currentFile.is_pinned ? 'active' : ''}`}
+                  aria-label={currentFile.is_pinned ? 'إزالة التثبيت' : 'تثبيت في الشريط الجانبي'}
+                  title={currentFile.is_pinned ? 'إزالة التثبيت' : 'تثبيت في الشريط الجانبي'}
                   onClick={handlePinFile}
+                  disabled={loading}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    {file.isPinned ? (
+                    {currentFile.is_pinned ? (
                       <>
                         <path d="M3 3l18 18" />
                         <path d="M15 4.5l-3.249 3.249m-2.57 1.433l-2.181 .818l-1.5 1.5l7 7l1.5 -1.5l.82 -2.186m1.43 -2.563l3.25 -3.251" />
@@ -286,6 +267,7 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
                   aria-label="حذف الملف"
                   title="حذف الملف"
                   onClick={() => setShowDeleteModal(true)}
+                  disabled={loading}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M3 6h18M8 6V4h8v2m3 0-.9 14H5.9L5 6m4 4v6m6-6v6"/>
@@ -297,23 +279,27 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
             <div className="file-summary" aria-label="معلومات الملف">
               <div className="file-meta">
                 <div className="file-meta-label">المجلد</div>
-                <div className="file-meta-value">{file.folderName || 'غير محدد'}</div>
+                <div className="file-meta-value">{currentFile.folderName || 'غير محدد'}</div>
               </div>
               <div className="file-meta">
                 <div className="file-meta-label">الفئة</div>
-                <div className="file-meta-value">{file.categoryName || 'غير محدد'}</div>
+                <div className="file-meta-value">{currentFile.categoryName || 'غير محدد'}</div>
               </div>
               <div className="file-meta">
                 <div className="file-meta-label">تاريخ الإضافة</div>
-                <div className="file-meta-value">{formatDate(file.addedAt)}</div>
+                <div className="file-meta-value">{formatDate(currentFile.created_at)}</div>
+              </div>
+              <div className="file-meta">
+                <div className="file-meta-label">آخر تحديث</div>
+                <div className="file-meta-value">{formatDate(currentFile.updated_at)}</div>
               </div>
             </div>
 
             <div className="file-location">
-              <span className={`file-pin-dot ${file.isPinned ? 'active' : ''}`}></span>
+              <span className={`file-pin-dot ${currentFile.is_pinned ? 'active' : ''}`}></span>
               <span>الحالة:</span>
               <strong>
-                {file.isPinned ? 'مثبت في الشريط الجانبي' : 'غير مثبت في الشريط الجانبي'}
+                {currentFile.is_pinned ? 'مثبت في الشريط الجانبي' : 'غير مثبت في الشريط الجانبي'}
               </strong>
             </div>
           </main>
@@ -321,10 +307,18 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
           <footer className="file-detail-footer">
             <span className="file-hint">يتم حفظ التغييرات تلقائيًا</span>
             <div className="file-footer-actions">
-              <button className="file-open-btn" onClick={handleOpenFile}>
+              <button 
+                className="file-open-btn" 
+                onClick={handleOpenFile}
+                disabled={loading}
+              >
                 فتح الملف <span aria-hidden="true">↗</span>
               </button>
-              <button className="file-clone-btn" onClick={handleCloneFile}>
+              <button 
+                className="file-clone-btn" 
+                onClick={handleCloneFile}
+                disabled={loading}
+              >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
                   <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
@@ -339,21 +333,23 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
             <div className="file-confirm-box">
               <h2>حذف هذا الملف؟</h2>
               <p>
-                سيتم حذف <strong>{file.originalFileName || file.name}</strong>. 
+                سيتم حذف <strong>{currentFile.name}</strong>. 
                 لا يمكن التراجع عن هذه العملية.
               </p>
               <div className="file-confirm-actions">
                 <button 
                   className="file-confirm-cancel"
                   onClick={() => setShowDeleteModal(false)}
+                  disabled={loading}
                 >
                   إلغاء
                 </button>
                 <button 
                   className="file-confirm-delete"
                   onClick={handleDeleteFile}
+                  disabled={loading}
                 >
-                  حذف الملف
+                  {loading ? 'جاري الحذف...' : 'حذف الملف'}
                 </button>
               </div>
             </div>
@@ -366,11 +362,11 @@ const FileDetailModal = ({ file, onClose, onUpdate }) => {
         isOpen={showAddToListsModal}
         onClose={() => setShowAddToListsModal(false)}
         item={{
-          id: file.id,
+          id: currentFile.id,
           type: 'file',
-          title: file.originalFileName || file.name,
-          categoryName: file.categoryName,
-          folderName: file.folderName
+          title: currentFile.name,
+          categoryName: currentFile.categoryName,
+          folderName: currentFile.folderName
         }}
       />
     </>

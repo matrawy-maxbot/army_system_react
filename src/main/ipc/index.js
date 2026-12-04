@@ -12,6 +12,9 @@ import { registerFilteredFaxesHandlers } from "./filteredFaxesIpc.js";
 import { registerRepliesHandlers } from "./repliesIpc.js";
 import { registerTemplatesHandlers } from "./templatesIpc.js";
 import { registerListsHandlers } from "./listsIpc.js";
+import { registerRemindersHandlers } from "./remindersIpc.js";
+import { registerTasksHandlers } from "./tasksIpc.js";
+import { registerArchiveHandlers } from "./archiveIpc.js";
 
 /**
  * Register all IPC handlers
@@ -23,7 +26,10 @@ export function registerAllHandlers(
   filteredFaxesController,
   repliesController,
   templatesController,
-  listsController
+  listsController,
+  remindersController,
+  tasksController,
+  archiveController
 ) {
   console.log("📡 Registering IPC handlers...");
   
@@ -48,10 +54,14 @@ export function registerAllHandlers(
   // Lists
   if (listsController) registerListsHandlers(listsController);
   
-  // TODO: Add more handlers as we build them
-  // registerArchiveHandlers();
-  // registerRemindersHandlers();
-  // etc.
+  // Reminders
+  if (remindersController) registerRemindersHandlers(remindersController);
+  
+  // Tasks
+  if (tasksController) registerTasksHandlers(tasksController);
+  
+  // Archive
+  if (archiveController) registerArchiveHandlers(archiveController);
   
   console.log("✅ All IPC handlers registered successfully");
 }

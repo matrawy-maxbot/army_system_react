@@ -40,6 +40,7 @@ const ReorderRemindersModal = ({ reminders, onClose, onSave }) => {
     };
 
     const formatDate = (dateString) => {
+        if (!dateString) return 'غير محدد';
         const date = new Date(dateString);
         return date.toLocaleDateString('ar-EG', {
             day: 'numeric',
@@ -48,7 +49,7 @@ const ReorderRemindersModal = ({ reminders, onClose, onSave }) => {
     };
 
     const getStatusInfo = (reminder) => {
-        const isActive = reminder.isActive !== undefined ? reminder.isActive : true;
+        const isActive = reminder.isActive !== undefined ? reminder.isActive : (reminder.is_active !== 0);
         if (!isActive) return { text: 'متوقف', color: '#94a3b8' };
         if (reminder.isExpired) return { text: 'منتهي', color: '#ef4444' };
         return { text: 'نشط', color: '#10b981' };
@@ -126,7 +127,7 @@ const ReorderRemindersModal = ({ reminders, onClose, onSave }) => {
                                             </span>
                                         </span>
                                         <span className="item-count">
-                                            ينتهي في {formatDate(reminder.endDate)}
+                                            ينتهي في {formatDate(reminder.reminder_date || reminder.reminderDate)}
                                         </span>
                                     </div>
                                 </div>

@@ -37,6 +37,8 @@ export function initializeTables(db) {
       name TEXT NOT NULL,
       description TEXT,
       sort_order INTEGER NOT NULL DEFAULT 0,
+      is_pinned INTEGER NOT NULL DEFAULT 0,
+      pin_order INTEGER,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       
@@ -204,10 +206,8 @@ export function initializeTables(db) {
       filtered_fax_id INTEGER,
       title TEXT NOT NULL,
       description TEXT,
-      start_date TEXT,
-      end_date TEXT,
+      reminder_date TEXT NOT NULL,
       is_active INTEGER NOT NULL DEFAULT 1,
-      sort_order INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       
@@ -263,6 +263,9 @@ export function initializeTables(db) {
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_archive_folders_category_id 
     ON archive_folders(category_id);
+    
+    CREATE INDEX IF NOT EXISTS idx_archive_folders_is_pinned 
+    ON archive_folders(is_pinned);
     
     CREATE INDEX IF NOT EXISTS idx_files_folder_id 
     ON files(folder_id);

@@ -17,6 +17,7 @@
 
 import database from "./connection/database.js";
 import { initializeTables } from "./tables/index.js";
+import { addFolderPinning } from "./migrations/add_folder_pinning.js";
 
 /**
  * Initialize the complete database system.
@@ -30,6 +31,9 @@ export function initializeDatabase() {
     // Create all tables
     initializeTables();
     
+    // Run migrations
+    runMigrations();
+    
     return {
       success: true,
       message: "Database initialized successfully",
@@ -42,6 +46,24 @@ export function initializeDatabase() {
       message: `Database initialization failed: ${error.message}`,
       error: error
     };
+  }
+}
+
+/**
+ * Run database migrations
+ */
+function runMigrations() {
+  try {
+    console.log('Running database migrations...');
+    const db = database.connection;
+    
+    // Add folder pinning support
+    addFolderPinning(db);
+    
+    console.log('✅ All migrations completed successfully');
+  } catch (error) {
+    console.error('❌ Migration error:', error);
+    throw error;
   }
 }
 

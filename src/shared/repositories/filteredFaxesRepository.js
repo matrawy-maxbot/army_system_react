@@ -71,7 +71,7 @@ export default class FilteredFaxesRepository {
 
   /**
    * Get all filtered faxes with their file info
-   * @returns {Array} All filtered faxes
+   * @returns {Array} All filtered faxes with page numbers
    */
   getAll() {
     const query = this.db.prepare(`
@@ -91,13 +91,39 @@ export default class FilteredFaxesRepository {
       ORDER BY of.uploaded_at DESC, ff.created_at DESC
     `);
 
-    return query.all();
+    const faxes = query.all();
+    
+    // Get page numbers for each fax
+    const pagesQuery = this.db.prepare(`
+      SELECT source_page_number 
+      FROM filtered_fax_pages 
+      WHERE filtered_fax_id = ? 
+      ORDER BY page_order ASC
+    `);
+    
+    return faxes.map(fax => {
+      const pages = pagesQuery.all(fax.id);
+      return {
+        ...fax,
+        page_numbers: pages.map(p => p.source_page_number)
+      };
+    });
+  }
+
+  /**
+   * Check if filtered fax exists
+   * @param {number} id - Filtered fax ID
+   * @returns {boolean} True if exists
+   */
+  exists(id) {
+    const query = this.db.prepare('SELECT 1 FROM filtered_faxes WHERE id = ?');
+    return query.get(id) !== undefined;
   }
 
   /**
    * Get filtered fax by ID
    * @param {number} id - Filtered fax ID
-   * @returns {Object|null} Filtered fax with file info
+   * @returns {Object|null} Filtered fax with file info and page numbers
    */
   getById(id) {
     const query = this.db.prepare(`
@@ -117,13 +143,32 @@ export default class FilteredFaxesRepository {
       WHERE ff.id = ?
     `);
 
-    return query.get(id);
+    const fax = query.get(id);
+    
+    if (!fax) {
+      return null;
+    }
+    
+    // Get page numbers for this fax
+    const pagesQuery = this.db.prepare(`
+      SELECT source_page_number 
+      FROM filtered_fax_pages 
+      WHERE filtered_fax_id = ? 
+      ORDER BY page_order ASC
+    `);
+    
+    const pages = pagesQuery.all(id);
+    
+    return {
+      ...fax,
+      page_numbers: pages.map(p => p.source_page_number)
+    };
   }
 
   /**
    * Get all filtered faxes for a specific original fax
    * @param {number} originalFaxId - Original fax ID
-   * @returns {Array} Filtered faxes for this original fax
+   * @returns {Array} Filtered faxes for this original fax with their pages
    */
   getByOriginalFaxId(originalFaxId) {
     const query = this.db.prepare(`
@@ -142,7 +187,23 @@ export default class FilteredFaxesRepository {
       ORDER BY ff.created_at DESC
     `);
 
-    return query.all(originalFaxId);
+    const faxes = query.all(originalFaxId);
+    
+    // For each fax, get its page numbers from filtered_fax_pages
+    const pagesQuery = this.db.prepare(`
+      SELECT source_page_number 
+      FROM filtered_fax_pages 
+      WHERE filtered_fax_id = ? 
+      ORDER BY page_order ASC
+    `);
+    
+    return faxes.map(fax => {
+      const pages = pagesQuery.all(fax.id);
+      return {
+        ...fax,
+        page_numbers: pages.map(p => p.source_page_number)
+      };
+    });
   }
 
   /**
@@ -152,33 +213,47 @@ export default class FilteredFaxesRepository {
    * @returns {boolean} Success
    */
   update(id, data) {
+    console.log('[FilteredFaxesRepository] update() called with:', { id, data });
+    
     const updates = [];
     const values = [];
 
-    if (data.name !== undefined) {
+    // Support both 'name' and 'custom_name'
+    if (data.name !== undefined || data.custom_name !== undefined) {
+      const nameValue = data.name || data.custom_name;
+      console.log('[FilteredFaxesRepository] Adding name update:', nameValue);
       updates.push('name = ?');
-      values.push(data.name);
+      values.push(nameValue);
     }
 
-    if (data.note !== undefined) {
+    // Support both 'note' and 'notes'
+    if (data.note !== undefined || data.notes !== undefined) {
+      const noteValue = data.note || data.notes;
+      console.log('[FilteredFaxesRepository] Adding note update:', noteValue);
       updates.push('note = ?');
-      values.push(data.note);
+      values.push(noteValue);
     }
+
+    console.log('[FilteredFaxesRepository] Updates array:', updates);
+    console.log('[FilteredFaxesRepository] Values array:', values);
 
     if (updates.length === 0) {
+      console.warn('[FilteredFaxesRepository] No updates to apply!');
       return false;
     }
 
     updates.push("updated_at = datetime('now')");
     values.push(id);
 
-    const query = this.db.prepare(`
-      UPDATE filtered_faxes 
-      SET ${updates.join(', ')}
-      WHERE id = ?
-    `);
+    const queryStr = `UPDATE filtered_faxes SET ${updates.join(', ')} WHERE id = ?`;
+    console.log('[FilteredFaxesRepository] SQL query:', queryStr);
+    console.log('[FilteredFaxesRepository] Final values:', values);
 
+    const query = this.db.prepare(queryStr);
     const info = query.run(...values);
+    
+    console.log('[FilteredFaxesRepository] Query result:', { changes: info.changes, lastInsertRowid: info.lastInsertRowid });
+    
     return info.changes > 0;
   }
 

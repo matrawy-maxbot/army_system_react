@@ -1,9 +1,6 @@
 import React from 'react';
-import { useAppState } from '../../context/AppStateContext';
 
-const FaxCard = ({ fax, isSelected, onSelect, onFavorite, onClick, onPrint, onOpenFolder }) => {
-    const { appState } = useAppState();
-
+const FaxCard = ({ fax, isSelected, onSelect, onFavorite, onClick, onPrint, onOpenFolder, isInList = false }) => {
     const handleCheckboxClick = (e) => {
         e.stopPropagation();
         onSelect(fax.id);
@@ -24,29 +21,11 @@ const FaxCard = ({ fax, isSelected, onSelect, onFavorite, onClick, onPrint, onOp
         if (onOpenFolder) onOpenFolder(fax);
     };
 
-    // التحقق من وجود الفاكس في أي قائمة
-    const isInAnyList = () => {
-        if (!appState.lists) return false;
-        
-        return appState.lists.some(list => 
-            list.items?.some(item => 
-                item.type === 'fax' && item.itemId === fax.id
-            )
-        );
-    };
+    // استخدام prop بدلاً من التحقق المحلي
+    const isInAnyList = () => isInList;
 
-    // الحصول على صورة الصفحة الأولى من الفاكس
-    const getFirstPageImage = () => {
-        const pages = appState.faxPages || [];
-        const firstPageId = fax.pageIds?.[0];
-        if (firstPageId) {
-            const page = pages.find(p => p.id === firstPageId);
-            return page?.thumbnailUrl;
-        }
-        return null;
-    };
-
-    const firstPageImage = getFirstPageImage();
+    // الحصول على صورة الصفحة الأولى - من thumbnail_url في database
+    const firstPageImage = fax.thumbnail_url || null;
 
     return (
         <div 
@@ -76,6 +55,17 @@ const FaxCard = ({ fax, isSelected, onSelect, onFavorite, onClick, onPrint, onOp
                             <path d="M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873z"/>
                         </svg>
                     </button>
+                )}
+
+                {/* عدد الصفحات - badge ثابت */}
+                {fax.page_count > 0 && (
+                    <div className="fax-page-count-badge">
+                        <svg className="svg-icon-xs" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M9 5H7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2V7a2 2 0 0 0 -2 -2h-2" />
+                            <rect x="9" y="3" width="6" height="4" rx="2" />
+                        </svg>
+                        <span>{fax.page_count}</span>
+                    </div>
                 )}
 
                 {/* Overlay مع الأزرار والمعلومات */}

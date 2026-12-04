@@ -4,33 +4,21 @@
  */
 
 import { useState, useEffect } from 'react';
-import { useAppState } from '../../context/AppStateContext';
+import { useArchive } from '../../context/ArchiveContext';
 import Modal from '../common/Modal';
 import Button from '../common/Button';
 
 const MoveFolderModal = ({ isOpen, onClose, folderId }) => {
-  const { appState, setAppState, saveData } = useAppState();
+  const { categories, getFolderById, getCategoryById, updateFolder } = useArchive();
   const [selectedCategoryId, setSelectedCategoryId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // العثور على المجلد والفئة الحالية
-  const findFolderAndCategory = () => {
-    if (!appState.archiveCategories) return { folder: null, currentCategory: null };
-    
-    for (const category of appState.archiveCategories) {
-      const folder = category.folders?.find(f => f.id === folderId);
-      if (folder) {
-        return { folder, currentCategory: category };
-      }
-    }
-    return { folder: null, currentCategory: null };
-  };
-
-  const { folder, currentCategory } = findFolderAndCategory();
+  const folder = getFolderById(folderId);
+  const currentCategory = folder ? getCategoryById(folder.category_id) : null;
 
   // الفئات المتاحة للنقل (باستثناء الفئة الحالية)
-  const availableCategories = appState.archiveCategories?.filter(
+  const availableCategories = categories?.filter(
     cat => cat.id !== currentCategory?.id
   ) || [];
 
@@ -55,36 +43,15 @@ const MoveFolderModal = ({ isOpen, onClose, folderId }) => {
     setError('');
 
     try {
-      const updatedCategories = appState.archiveCategories.map(cat => {
-        // إزالة المجلد من الفئة القديمة
-        if (cat.id === currentCategory.id) {
-          return {
-            ...cat,
-            folders: cat.folders?.filter(f => f.id !== folderId) || []
-          };
-        }
-        
-        // إضافة المجلد للفئة الجديدة
-        if (cat.id === selectedCategoryId) {
-          return {
-            ...cat,
-            folders: [
-              ...(cat.folders || []),
-              { ...folder, categoryId: selectedCategoryId }
-            ]
-          };
-        }
-        
-        return cat;
+      const result = await updateFolder(folderId, {
+        category_id: selectedCategoryId
       });
 
-      setAppState({
-        ...appState,
-        archiveCategories: updatedCategories
-      });
-
-      await saveData();
-      handleClose();
+      if (result.success) {
+        handleClose();
+      } else {
+        setError(result.error || 'حدث خطأ أثناء نقل المجلد');
+      }
     } catch (err) {
       console.error('Error moving folder:', err);
       setError('حدث خطأ أثناء نقل المجلد');

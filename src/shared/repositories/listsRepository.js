@@ -218,18 +218,64 @@ export default class ListsRepository {
   getListItems(listId) {
     const query = this.db.prepare(`
       SELECT 
-        li.*,
-        f.name as file_name,
-        f.stored_path,
-        f.extension,
-        f.mime_type,
-        f.size_bytes,
-        f.is_pinned,
-        f.created_at as file_created_at
+        li.id,
+        li.list_id,
+        li.item_type,
+        li.file_id,
+        li.added_at as created_at,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.name
+          WHEN li.item_type = 'folder' THEN (SELECT name FROM archive_folders WHERE id = li.file_id)
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.name FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.name FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.name FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as file_name,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.stored_path
+          WHEN li.item_type = 'folder' THEN NULL
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.stored_path FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.stored_path FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.stored_path FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as stored_path,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.extension
+          WHEN li.item_type = 'folder' THEN NULL
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.extension FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.extension FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.extension FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as extension,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.mime_type
+          WHEN li.item_type = 'folder' THEN 'folder'
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.mime_type FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.mime_type FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.mime_type FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as mime_type,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.size_bytes
+          WHEN li.item_type = 'folder' THEN (SELECT COUNT(*) FROM files WHERE folder_id = li.file_id)
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.size_bytes FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.size_bytes FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.size_bytes FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as size_bytes,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.is_pinned
+          WHEN li.item_type = 'folder' THEN (SELECT is_pinned FROM archive_folders WHERE id = li.file_id)
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.is_pinned FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.is_pinned FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.is_pinned FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as is_pinned,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.created_at
+          WHEN li.item_type = 'folder' THEN (SELECT created_at FROM archive_folders WHERE id = li.file_id)
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.created_at FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.created_at FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.created_at FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as file_created_at
       FROM list_items li
-      JOIN files f ON li.file_id = f.id
+      LEFT JOIN files f ON li.item_type = 'file' AND li.file_id = f.id
       WHERE li.list_id = ?
-      ORDER BY li.created_at DESC
+      ORDER BY li.added_at DESC
     `);
 
     return query.all(listId);
@@ -262,16 +308,62 @@ export default class ListsRepository {
   getItemById(id) {
     const query = this.db.prepare(`
       SELECT 
-        li.*,
-        f.name as file_name,
-        f.stored_path,
-        f.extension,
-        f.mime_type,
-        f.size_bytes,
-        f.is_pinned,
-        f.created_at as file_created_at
+        li.id,
+        li.list_id,
+        li.item_type,
+        li.file_id,
+        li.added_at as created_at,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.name
+          WHEN li.item_type = 'folder' THEN (SELECT name FROM archive_folders WHERE id = li.file_id)
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.name FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.name FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.name FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as file_name,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.stored_path
+          WHEN li.item_type = 'folder' THEN NULL
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.stored_path FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.stored_path FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.stored_path FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as stored_path,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.extension
+          WHEN li.item_type = 'folder' THEN NULL
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.extension FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.extension FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.extension FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as extension,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.mime_type
+          WHEN li.item_type = 'folder' THEN 'folder'
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.mime_type FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.mime_type FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.mime_type FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as mime_type,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.size_bytes
+          WHEN li.item_type = 'folder' THEN (SELECT COUNT(*) FROM files WHERE folder_id = li.file_id)
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.size_bytes FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.size_bytes FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.size_bytes FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as size_bytes,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.is_pinned
+          WHEN li.item_type = 'folder' THEN (SELECT is_pinned FROM archive_folders WHERE id = li.file_id)
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.is_pinned FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.is_pinned FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.is_pinned FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as is_pinned,
+        CASE 
+          WHEN li.item_type = 'file' THEN f.created_at
+          WHEN li.item_type = 'folder' THEN (SELECT created_at FROM archive_folders WHERE id = li.file_id)
+          WHEN li.item_type = 'original_fax' THEN (SELECT f2.created_at FROM files f2 WHERE f2.id = (SELECT file_id FROM original_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'filtered_fax' THEN (SELECT f2.created_at FROM files f2 WHERE f2.id = (SELECT file_id FROM filtered_faxes WHERE id = li.file_id))
+          WHEN li.item_type = 'reply' THEN (SELECT f2.created_at FROM files f2 WHERE f2.id = (SELECT file_id FROM replies WHERE id = li.file_id))
+        END as file_created_at
       FROM list_items li
-      JOIN files f ON li.file_id = f.id
+      LEFT JOIN files f ON li.item_type = 'file' AND li.file_id = f.id
       WHERE li.id = ?
     `);
 
@@ -333,7 +425,7 @@ export default class ListsRepository {
     const query = this.db.prepare(`
       SELECT 
         l.*,
-        li.created_at as added_at
+        li.added_at
       FROM lists l
       JOIN list_items li ON l.id = li.list_id
       WHERE li.item_type = ? AND li.file_id = ?

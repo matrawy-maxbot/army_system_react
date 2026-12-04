@@ -17,22 +17,22 @@ export default function createRepliesRoutes(repliesController) {
   /**
    * POST /api/replies
    * Create a new reply
-   * Body: { filtered_fax_id, file_id, name, template_id?, status?, note? }
+   * Body: { filtered_fax_id, name, file_id?, template_id?, status?, note? }
    */
   router.post('/', async (req, res) => {
     try {
       const { filtered_fax_id, file_id, name, template_id, status, note } = req.body;
 
-      if (!filtered_fax_id || !file_id || !name) {
+      if (!filtered_fax_id || !name) {
         return res.status(400).json({
           success: false,
-          error: 'filtered_fax_id, file_id, and name are required'
+          error: 'filtered_fax_id and name are required'
         });
       }
 
       const result = await repliesController.createReply(
         filtered_fax_id,
-        file_id,
+        file_id || null,
         name,
         template_id,
         status,
